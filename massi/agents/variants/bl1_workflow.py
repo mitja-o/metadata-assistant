@@ -9,7 +9,6 @@ from massi.agents.workflow import (
     MassiGoalResolutionState,
     MassiWorkflow,
     invoke_metadata_blueprint_architect,
-    mask_ground_truth_metadata,
     prepare_metadata_blueprint_architect,
 )
 
@@ -31,7 +30,7 @@ def bl1_export_metadata(state: MassiGoalResolutionState) -> MassiGoalResolutionS
         state (MassiGoalResolutionState): the workflow state
 
     Returns:
-        MassiGoalResolutionState: unchanged state
+        MassiGoalResolutionState: the workflow state with `working_copy_xml_blueprint` set to the Architect's output.
 
     Examples:
         >>> import tempfile
@@ -42,7 +41,7 @@ def bl1_export_metadata(state: MassiGoalResolutionState) -> MassiGoalResolutionS
         ...         "goal": {"target_filename": "metadata.xml"},
         ...         "settings": {"runtime_config": {"output_directory": tmp_dir}},
         ...     }
-        ...     assert bl1_export_metadata(state) == {}
+        ...     assert bl1_export_metadata(state) == {"working_copy_xml_blueprint": {"content": "foo"}}
         ...     assert (Path(tmp_dir) / "metadata.xml").read_text() == "foo"
     """
     logger.debug("Reached the end")
@@ -55,7 +54,7 @@ def bl1_export_metadata(state: MassiGoalResolutionState) -> MassiGoalResolutionS
     output_file = out_dir / out_file
 
     output_file.write_text(working_metadata)
-    return {}
+    return {"working_copy_xml_blueprint": state["architect_xml_blueprint"]}
 
 
 def bl1_build_goal_resolution_graph(
@@ -72,7 +71,6 @@ def bl1_build_goal_resolution_graph(
     builder = StateGraph(MassiGoalResolutionState)
 
     nodes = [
-        (mask_ground_truth_metadata, {"dependencies": dependencies}),
         (prepare_metadata_blueprint_architect, {"dependencies": dependencies}),
         (invoke_metadata_blueprint_architect, {"dependencies": dependencies}),
         (bl1_export_metadata, {}),

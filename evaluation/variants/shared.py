@@ -19,7 +19,9 @@ from massi.agents.team._dto import MetadataGoal, MetadataLevel, MetadataScope
 from massi.agents.team.telecom.author_proxy import create_openai_embeddings
 
 
-class DEFAULTS:
+# FIXME: VARIANT_DEFAULTS is copied from the tracked runner's DEFAULTS; remove the duplication or import it so there is
+#        one source. shared.py has already diverged (log group), so the copies will drift.
+class VARIANT_DEFAULTS:
     lmnr_base_url = "http://0.0.0.0"
     recursion_limit = 30
     turn_limit = 5
@@ -144,6 +146,8 @@ class ScenarioConfig(TypedDict, total=False):
     rag_llm: str
 
 
+# FIXME: scenario constructs (ScenarioSpec, DataCase, ScenarioXCase, ...) are copied from the tracked
+#        runner; import them so there is one source.
 class ScenarioSpec(TypedDict, total=False):
     # -- computed identifier
     scenario_id: int
@@ -215,16 +219,44 @@ def pytest_generate_tests(metafunc: MetaScenarioSuite):
 # ============================
 
 
-def get_scenario_csv_path() -> Path:
-    return Path("./_evaluation/runtime/experiment_scenarios.csv")
+def get_scenario_csv_path(log_group: str = "") -> Path:
+    """Return the path to the experiment scenarios CSV.
+
+    Examples:
+        >>> get_scenario_csv_path().as_posix()
+        'evaluation/runtime/experiment_scenarios.csv'
+        >>> get_scenario_csv_path("run_01").as_posix()
+        'evaluation/runtime/run_01/experiment_scenarios.csv'
+    """
+    return Path("./evaluation/runtime/") / log_group / "experiment_scenarios.csv"
 
 
-def get_cases_csv_path() -> Path:
-    return Path("./_evaluation/runtime/gbif_cases.csv")
+def get_cases_csv_path(log_group: str = "") -> Path:
+    """Return the path to the GBIF cases CSV.
+
+    Examples:
+        >>> get_cases_csv_path().as_posix()
+        'evaluation/runtime/gbif_cases.csv'
+        >>> get_cases_csv_path("run_01").as_posix()
+        'evaluation/runtime/run_01/gbif_cases.csv'
+    """
+    return Path("./evaluation/runtime/") / log_group / "gbif_cases.csv"
 
 
-def get_scenario_x_case_log_csv_path() -> Path:
-    return Path("./_evaluation/runtime/experiment_cross_scenarios_cases.log.csv")
+def get_scenario_x_case_log_csv_path(log_group: str = "") -> Path:
+    """Return the path to the scenario-by-case log CSV.
+
+    Examples:
+        >>> get_scenario_x_case_log_csv_path().as_posix()
+        'evaluation/runtime/experiment_cross_scenarios_cases.log.csv'
+        >>> get_scenario_x_case_log_csv_path("run_01").as_posix()
+        'evaluation/runtime/run_01/experiment_cross_scenarios_cases.log.csv'
+    """
+    return (
+        Path("./evaluation/runtime")
+        / log_group
+        / "experiment_cross_scenarios_cases.log.csv"
+    )
 
 
 def make_scenario_tag(idx: Any, spec: ScenarioSpec) -> str:
@@ -235,13 +267,16 @@ def make_case_tag(scenario_tag: str, case_id: int) -> str:
     return f"c_{case_id}-x-{scenario_tag}"
 
 
+# FIXME: load_scenarios_x_cases is a copy of the tracked runner and has diverged (log_group);
+#        remove the duplication or share it so there is one source.
 def load_scenarios_x_cases(
     scenario_query: ScenarioSpec,
     case_head_limit: int | None = None,
 ) -> list[Scenario]:
-    scenarios_csv = get_scenario_csv_path()
-    cases_csv = get_cases_csv_path()
-    scenario_x_case_log_csv = get_scenario_x_case_log_csv_path()
+    log_group = scenario_query["variant"]
+    scenarios_csv = get_scenario_csv_path(log_group)
+    cases_csv = get_cases_csv_path(log_group)
+    scenario_x_case_log_csv = get_scenario_x_case_log_csv_path(log_group)
 
     scenarios = pd.read_csv(scenarios_csv)
     scenarios["config"] = scenarios["config"].apply(json.loads)
@@ -294,6 +329,7 @@ def load_scenarios_x_cases(
     return [(i, r.to_dict()) for i, r in remaining_sources.iterrows()]
 
 
+# FIXME: build_log_entry is a copy of the tracked runner; import or share it so there is one source.
 def build_log_entry(
     scenario_x_case: ScenarioXCase,
     duration_seconds: float,

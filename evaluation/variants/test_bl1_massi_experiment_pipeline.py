@@ -13,8 +13,10 @@ from langchain.chat_models import BaseChatModel
 from lmnr import Laminar
 from tenacity import Retrying, stop_after_attempt, stop_after_delay
 
+# FIXME: import pytest_generate_tests from evaluation.variants.shared (or otherwise make sure it is
+#        collected), otherwise test parametrisation is not picked up by pytest.
 from evaluation.variants.shared import (
-    DEFAULTS,
+    VARIANT_DEFAULTS,
     ScenarioBasedSuite,
     ScenarioXCase,
     build_log_entry,
@@ -28,12 +30,12 @@ from massi.agents.team.variants.bl1.architect import (
     BL1__DarwinCoreArchitect,
     BL1__EMLArchitect,
 )
+from massi.agents.variants.bl1_workflow import bl1_build_goal_resolution_graph
 from massi.agents.workflow import (
     Dependencies,
     MassiCoreState,
     MassiResolutionWorkflowGraph,
     MassiWorkflow,
-    _build_goal_resolution_graph,
     build_graph,
 )
 
@@ -62,6 +64,7 @@ def build_core_dependencies(
     }
 
 
+# FIXME: build_subgraph_dependencies and merge_dependencies are copies of the tracked runner; import them.
 def build_subgraph_dependencies(graph: MassiWorkflow[MassiResolutionWorkflowGraph]):
     return {"metadata_resolution_subgraph": graph}
 
@@ -74,6 +77,9 @@ def merge_dependencies(dependencies: Dependencies, extras: Dependencies):
 # --------------------
 
 
+# FIXME: timeit, evaluation_key, evaluation_time_id and the laminar_observer fixture are copies of the
+#        tracked runner; import or move them to a shared module (a fixture must be importable by pytest,
+#        e.g. via conftest.py).
 @contextmanager
 def timeit() -> Generator[Callable[[], float]]:
     t1 = t2 = perf_counter()
@@ -93,7 +99,7 @@ def evaluation_time_id(key: str) -> str:
 def laminar_observer():
     load_dotenv()
     Laminar.initialize(
-        base_url=os.getenv("LMNR_PROJECT_BASE_URL", DEFAULTS.lmnr_base_url),
+        base_url=os.getenv("LMNR_PROJECT_BASE_URL", VARIANT_DEFAULTS.lmnr_base_url),
         project_api_key=os.environ["LMNR_PROJECT_API_KEY"],
         http_port=int(os.environ["LMNR_PROJECT_HTTP_PORT"]),
         grpc_port=int(os.environ["LMNR_PROJECT_GRPC_PORT"]),
@@ -114,6 +120,7 @@ class Test_Massi_GBIF_Scenarios_X_Cases(ScenarioBasedSuite):
             "variant": VARIANT,
             "provider": "openai-platform",
         },
+        # FIXME: remove case_head_limit=1 for the real run (all 179 cases).
         case_head_limit=1,
     )
 
@@ -126,7 +133,7 @@ class Test_Massi_GBIF_Scenarios_X_Cases(ScenarioBasedSuite):
         log_exists = Path(log_csv).exists()
 
         # setup the dependencies
-        core_llm_builder = DEFAULTS.provider_to_llm_client_factory[
+        core_llm_builder = VARIANT_DEFAULTS.provider_to_llm_client_factory[
             test_record["provider"]
         ]
         core_dependencies = build_core_dependencies(
@@ -134,7 +141,7 @@ class Test_Massi_GBIF_Scenarios_X_Cases(ScenarioBasedSuite):
         )
 
         # build the graph
-        goal_workflow = _build_goal_resolution_graph(core_dependencies)
+        goal_workflow = bl1_build_goal_resolution_graph(core_dependencies)
         full_dependencies = merge_dependencies(
             core_dependencies, build_subgraph_dependencies(goal_workflow)
         )
@@ -144,30 +151,32 @@ class Test_Massi_GBIF_Scenarios_X_Cases(ScenarioBasedSuite):
         # prepare inputs
         ground_truth_goal: MetadataGoal = (
             {
-                "ground_truth_metadata_file": DEFAULTS.ground_experiment_path(
+                "ground_truth_metadata_file": VARIANT_DEFAULTS.ground_experiment_path(
                     test_record[
-                        DEFAULTS.schema_to_ground_truth_key[test_record["schema"]]
+                        VARIANT_DEFAULTS.schema_to_ground_truth_key[test_record["schema"]]
                     ]
                 )
             }
             if test_record["variant"] == "ablation"
             else {}
         )
-        core_goal: MetadataGoal = DEFAULTS.schema_to_metadata_goal[
+        core_goal: MetadataGoal = VARIANT_DEFAULTS.schema_to_metadata_goal[
             test_record["schema"]
         ]
         goal_input = {**core_goal, **ground_truth_goal}
         base_state: MassiCoreState = {
             "settings": {
                 "runtime_config": {
+                    # FIXME: check that this BL1 output directory cannot overwrite the original outputs of the same case
+                    #        (the path is built from the same short_scenario_x_case_tag as the tracked runner).
                     "output_directory": str(
-                        DEFAULTS.ground_experiment_path(
+                        VARIANT_DEFAULTS.ground_experiment_path(
                             Path("out") / test_record["short_scenario_x_case_tag"]
                         )
                         / VARIANT
                     ),
                     "working_directory": str(
-                        DEFAULTS.ground_experiment_path(
+                        VARIANT_DEFAULTS.ground_experiment_path(
                             test_record["working_copy_data_dir"]
                         )
                     ),

@@ -298,15 +298,15 @@ type Scenario = tuple[int, ScenarioXCase]
 
 
 def get_scenario_csv_path() -> Path:
-    return Path("./_evaluation/runtime/experiment_scenarios.csv")
+    return Path("./evaluation/runtime/experiment_scenarios.csv")
 
 
 def get_cases_csv_path() -> Path:
-    return Path("./_evaluation/runtime/gbif_cases.csv")
+    return Path("./evaluation/runtime/gbif_cases.csv")
 
 
 def get_scenario_x_case_log_csv_path() -> Path:
-    return Path("./_evaluation/runtime/experiment_cross_scenarios_cases.log.csv")
+    return Path("./evaluation/runtime/experiment_cross_scenarios_cases.log.csv")
 
 
 def make_scenario_tag(idx: Any, spec: ScenarioSpec) -> str:

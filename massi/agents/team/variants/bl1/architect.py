@@ -16,12 +16,18 @@ from massi.agents.team.architect import MetadataArchitect
 # :::::::::::
 
 
+# FIXME: BL1 DwC-T prompt: add a doctest that diffs this prompt against the original DwC-T Architect prompt
+#        with the context block fixed (criterion 4).
 class BL1__DarwinCoreArchitect(MetadataArchitect):
     """Darwin Core Text (DwC-T) specialised architect that fully accomplishes metadata construction."""
 
     def __init__(self, llm_client: BaseChatModel):
         self._client = llm_client
 
+    # FIXME: DwC-T prompt: remove the leftover instruction 'Set the `metadata` attribute to a `URI` gap'
+    #        (Mapping Instructions, item 1). It still refers to the removed gap logic.
+    # FIXME: add a minimal completeness instruction (fill every field from context, otherwise best
+    #        inference) to replace the removed gap logic.
     def get_system_prompt(self, context_block: str) -> str:
         return f"""
 ## **PROMPT FOR TEAM MEMBER AGENT: Darwin Core Archive (DwC-A) XML ARCHITECT**
@@ -94,12 +100,18 @@ Generate the XML following the `<archive>` structure.
 # ::::::::::::::::::::::::::::
 
 
+# FIXME: BL1 EML prompt: add a doctest that diffs this prompt against the original EML Architect prompt
+#        with the context block fixed (criterion 4).
 class BL1__EMLArchitect(MetadataArchitect):
     """Ecological Metadata Language (EML) specialised architect that fully accomplishes metadata construction."""
 
     def __init__(self, llm_client: BaseChatModel):
         self._client = llm_client
 
+    # FIXME: EML prompt: the template below is full of bracketed [SOME_...] placeholders the model may copy
+    #        into its output. Handle them (e.g. replace with a fill-in instruction or neutral example values).
+    # FIXME: add a minimal completeness instruction (fill every field from context, otherwise best
+    #        inference) to replace the removed gap logic.
     def get_system_prompt(self, context_block: str) -> str:
         return f"""
 ## **PROMPT FOR TEAM MEMBER AGENT: EML (Ecological Metadata Language) ARCHITECT**
