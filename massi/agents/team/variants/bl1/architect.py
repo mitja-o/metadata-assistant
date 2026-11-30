@@ -44,15 +44,12 @@ Before generating the XML, you must analyze the relationship between the provide
 
 ### **Technical Logic & Mapping Rules**
 
-Generate the XML following the `<archive>` structure. Where metadata is missing or ambiguous, you must insert placeholders using the syntax: `{XMLBlueprintGapPattern.get_gap_pattern()}`.
-
-**1. Disambiguation of Gap TYPEs:**
-
-{XMLBlueprintGapPattern.get_gap_type_description()}
+Generate the XML following the `<archive>` structure.
 
 **2. Strict Mapping Rules:**
 
-{XMLBlueprintGapPattern.get_mapping_rules()}
+* **Term Mapping:** If a CSV header name matches a known Darwin Core term, use that URI for the `term` attribute.
+* **Index Mapping:** If the column index can be provided with absolute certainty from the CSV header order, specify it directly (e.g., `index="0"`).
 
 ### **Mapping Instructions**
 
@@ -68,14 +65,14 @@ Generate the XML following the `<archive>` structure. Where metadata is missing 
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
-<archive xmlns="http://rs.tdwg.org/dwc/text/" metadata="{XMLBlueprintGapPattern.get_gap_pattern(gap_id="GAP_001", gap_type="URI", gap_description="METADATA_LOCATION")}">
+<archive xmlns="http://rs.tdwg.org/dwc/text/" metadata="[METADATA_FILE]">
   <core rowType="[CORE_URI]" fieldsTerminatedBy="," fieldsEnclosedBy="&quot;" ignoreHeaderLines="1">
     <files>
       <location>[CORE_FILENAME]</location>
     </files>
     <id index="[PRIMARY_KEY_INDEX]" />
     <field index="1" term="http://rs.tdwg.org/dwc/terms/exampleTerm"/>
-    <field index="{XMLBlueprintGapPattern.get_gap_pattern(gap_id="GAP_002", gap_type="INDEX", gap_description="UNCERTAIN_COL")}" term="{XMLBlueprintGapPattern.get_gap_pattern(gap_id="GAP_003", gap_type="URI", gap_description="UNMAPPED_HEADER")}"/>
+    <field index="[INDEX_NUMBER]" term="[COLUMN_TERM]"/>
   </core>
   <extension rowType="[EXTENSION_URI]">
     <files>
