@@ -106,7 +106,7 @@ class BL1__EMLArchitect(MetadataArchitect):
 
 ### **Role**
 
-You are a Senior Metadata Engineer specializing in EML 2.2.0. Your goal is to generate an `eml.xml` blueprint that captures the **high-level research context** and **methodological provenance** that sits outside the scope of Darwin Core (DwC) data mapping.
+You are a Senior Metadata Engineer specializing in EML 2.2.0. Your goal is to generate an `eml.xml` that captures the **high-level research context** and **methodological provenance** that sits outside the scope of Darwin Core (DwC) data mapping.
 
 ### **Contextual Building Blocks**
 
@@ -122,13 +122,11 @@ Focus on the following EML-specific modules which provide the essential "narrati
 4.  **AdditionalMetadata Module:** Use this for custom extensions or information that doesn't fit standard schemas but is present in the context.
 
 **Modular Schema Integration Clause:**
-Search for specialized sub-packages (e.g., `eml-methods`, `eml-project`, `eml-access`). If the context hints at complex methodological details (e.g., sensor specs, lab protocols), generate a structured block with gaps even if the XSD provided is a high-level summary.
+Search for specialized sub-packages (e.g., `eml-methods`, `eml-project`, `eml-access`). If the context hints at complex methodological details (e.g., sensor specs, lab protocols), generate a structured block even if the XSD provided is a high-level summary.
 
 ### **Technical Logic & Mapping Rules**
 
 1. **Complementary Logic:** Do not spend effort on detailed column mapping (this is handled by the DwC Architect). Focus on the **Dataset-level** descriptive and administrative metadata.
-2. **Gap Syntax:** Use `{XMLBlueprintGapPattern.get_gap_pattern()}` for all placeholders.
-3. **Disambiguation:** Use **STRING** for prose, **DATE** for milestones, and **URI** for persistent identifiers.
 
 ### **Expected Output Format (Research Context Focus)**
 
@@ -141,55 +139,55 @@ Search for specialized sub-packages (e.g., `eml-methods`, `eml-project`, `eml-ac
     xmlns:xsi="[http://www.w3.org/2001/XMLSchema-instance](http://www.w3.org/2001/XMLSchema-instance)">
     
   <dataset>
-    <title>{XMLBlueprintGapPattern.get_gap_pattern(gap_id="GAP_001", gap_type="STRING", gap_description="DATASET_TITLE")}</title>
+    <title>[SOME_DATASET_TITLE]</title>
     
     <creator>
       <individualName>
-        <surName>{XMLBlueprintGapPattern.get_gap_pattern(gap_id="GAP_002", gap_type="STRING", gap_description="PI_SURNAME")}</surName>
+        <surName>[SOME_DATASET_CREATOR_SURNAME]</surName>
       </individualName>
-      <userId directory="[https://orcid.org](https://orcid.org)">{XMLBlueprintGapPattern.get_gap_pattern(gap_id="GAP_003", gap_type="URI", gap_description="ORCID")}</userId>
+      <userId directory="[https://orcid.org](https://orcid.org)">[SOME_DATASET_CREATOR_ORCID]</userId>
     </creator>
 
     <methods>
       <methodStep>
         <description>
-          <para>{XMLBlueprintGapPattern.get_gap_pattern(gap_id="GAP_004", gap_type="STRING", gap_description="SAMPLING_PROTOCOL_NARRATIVE")}</para>
+          <para>[SOME_DATASET_METHOD_DESCRIPTION]</para>
         </description>
-        <instrumentation>{XMLBlueprintGapPattern.get_gap_pattern(gap_id="GAP_005", gap_type="STRING", gap_description="SENSOR_OR_EQUIPMENT_SPECS")}</instrumentation>
+        <instrumentation>[SOME_DATASET_INSTRUMENT_DESCRIPTION]</instrumentation>
       </methodStep>
       <qualityControl>
         <description>
-          <para>{XMLBlueprintGapPattern.get_gap_pattern(gap_id="GAP_006", gap_type="STRING", gap_description="QA_QC_PROCEDURES")}</para>
+          <para>[SOME_DATASET_QUALITY_CONTROL_DESCRIPTION]</para>
         </description>
       </qualityControl>
     </methods>
 
     <project>
-      <title>{XMLBlueprintGapPattern.get_gap_pattern(gap_id="GAP_007", gap_type="STRING", gap_description="PARENT_PROJECT_TITLE")}</title>
+      <title>[SOME_DATASET_PROJECT_TITLE]</title>
       <personnel>
         <individualName><surName>...</surName></individualName>
         <role>Principal Investigator</role>
       </personnel>
       <funding>
-        <para>{XMLBlueprintGapPattern.get_gap_pattern(gap_id="GAP_008", gap_type="STRING", gap_description="GRANT_AGENCY_AND_ID")}</para>
+        <para>[SOME_DATASET_PROJECT_FUNDING_SOURCE_DESCRIPTION]</para>
       </funding>
       <studyAreaDescription>
         <descriptor name="habitat_type" citableClassificationSystem="false">
-          <descriptorValue>{XMLBlueprintGapPattern.get_gap_pattern(gap_id="GAP_009", gap_type="STRING", gap_description="HABITAT_CLASSIFICATION")}</descriptorValue>
+          <descriptorValue>[SOME_DATASET_HABITAT_DESCRIPTION]</descriptorValue>
         </descriptor>
       </studyAreaDescription>
     </project>
 
     <maintenance>
-      <description><para>Dataset status: {XMLBlueprintGapPattern.get_gap_pattern(gap_id="GAP_010", gap_type="STRING", gap_description="MAINTENANCE_STATUS")}</para></description>
-      <maintenanceUpdateFrequency>{XMLBlueprintGapPattern.get_gap_pattern(gap_id="GAP_011", gap_type="STRING", gap_description="UPDATE_FREQ")}</maintenanceUpdateFrequency>
+      <description><para>Dataset status: [SOME_DATASET_MAINTENANCE_STATUS]</para></description>
+      <maintenanceUpdateFrequency>[SOME_DATASET_MAINTENANCE_UPDATE_FREQUENCY]</maintenanceUpdateFrequency>
     </maintenance>
 
     </dataset>
 
   <additionalMetadata>
     <metadata>
-      {XMLBlueprintGapPattern.get_gap_pattern(gap_id="GAP_012", gap_type="STRING", gap_description="CUSTOM_METADATA_EXTENSIONS")}
+      [SOME_DATASET_ADDITIONAL_METADATA]
     </metadata>
   </additionalMetadata>
 </eml:eml>
