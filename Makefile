@@ -71,7 +71,7 @@ evaluation/runtime/experiment_scenarios.csv: evaluation/defaults/experiment_scen
 evaluate: pyproject.toml evaluation evaluation/runtime/gbif_cases.csv evaluation/runtime/experiment_scenarios.csv
 	@echo "⚗️ Running the experiments"
 	mkdir -p evaluation/reports/runs/
-	uv run --group dev --group sandbox --group observability pytest evaluation \
+	uv run --group dev --group sandbox --group observability pytest --ignore=evaluation/variants evaluation \
 		| tee 'evaluation/reports/runs/run-$(shell date +%s).txt'
 
 # Experiment Analyses
