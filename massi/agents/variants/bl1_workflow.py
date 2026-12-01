@@ -50,7 +50,7 @@ def bl1_export_metadata(state: MassiGoalResolutionState) -> MassiGoalResolutionS
     out_file = state["goal"]["target_filename"]
     out_dir = Path(state["settings"]["runtime_config"]["output_directory"])
 
-    out_dir.mkdir(exist_ok=True)
+    out_dir.mkdir(exist_ok=True, parents=True)
     output_file = out_dir / out_file
 
     output_file.write_text(working_metadata)
