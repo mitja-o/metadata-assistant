@@ -2,10 +2,8 @@ import json
 import logging
 import os
 import random
-from collections.abc import Callable, Generator
-from contextlib import contextmanager
 from pathlib import Path
-from time import perf_counter, time
+from time import time
 
 import pytest
 from dotenv import load_dotenv
@@ -13,8 +11,6 @@ from langchain.chat_models import BaseChatModel
 from lmnr import Laminar
 from tenacity import Retrying, stop_after_attempt, stop_after_delay
 
-# FIXME: import pytest_generate_tests from evaluation.variants.shared (or otherwise make sure it is
-#        collected), otherwise test parametrisation is not picked up by pytest.
 from evaluation.variants.shared import (
     VARIANT_DEFAULTS,
     ScenarioBasedSuite,
@@ -22,6 +18,8 @@ from evaluation.variants.shared import (
     build_log_entry,
     get_scenario_x_case_log_csv_path,
     load_scenarios_x_cases,
+    pytest_generate_tests,
+    timeit,
 )
 from massi.agents.team._dto import (
     MetadataGoal,
@@ -77,16 +75,6 @@ def merge_dependencies(dependencies: Dependencies, extras: Dependencies):
 # --------------------
 
 
-# FIXME: timeit, evaluation_key, evaluation_time_id and the laminar_observer fixture are copies of the
-#        tracked runner; import or move them to a shared module (a fixture must be importable by pytest,
-#        e.g. via conftest.py).
-@contextmanager
-def timeit() -> Generator[Callable[[], float]]:
-    t1 = t2 = perf_counter()
-    yield lambda: t2 - t1
-    t2 = perf_counter()
-
-
 def evaluation_key(key: str) -> str:
     return f"evaluation-{key.lower().replace(' ', '-')}"
 
@@ -114,22 +102,25 @@ def laminar_observer():
 # -----------
 
 
+assert pytest_generate_tests
+ONE_AND_HALF_HOUR_IN_SECONDS = 60 * 180
+
+
 class Test_Massi_GBIF_Scenarios_X_Cases(ScenarioBasedSuite):
     scenarios_x_cases = load_scenarios_x_cases(
         {
             "variant": VARIANT,
-            "provider": "openai-platform",
+            # "provider": "openai-platform",
         },
         # FIXME: remove case_head_limit=1 for the real run (all 179 cases).
         case_head_limit=1,
     )
 
     def test_scenario(self, id, tag, scenario_x_case, laminar_observer):
-        # --- Execution Settings ---
-        one_and_half_hour_in_seconds = 60 * 180
         # --- Arrange ---
         test_record = ScenarioXCase(**scenario_x_case)
-        log_csv = get_scenario_x_case_log_csv_path()
+        log_csv = get_scenario_x_case_log_csv_path(test_record["variant"])
+        Path(log_csv).parent.mkdir(exist_ok=True)
         log_exists = Path(log_csv).exists()
 
         # setup the dependencies
@@ -149,21 +140,9 @@ class Test_Massi_GBIF_Scenarios_X_Cases(ScenarioBasedSuite):
         graph = workflow.graph
 
         # prepare inputs
-        ground_truth_goal: MetadataGoal = (
-            {
-                "ground_truth_metadata_file": VARIANT_DEFAULTS.ground_experiment_path(
-                    test_record[
-                        VARIANT_DEFAULTS.schema_to_ground_truth_key[test_record["schema"]]
-                    ]
-                )
-            }
-            if test_record["variant"] == "ablation"
-            else {}
-        )
-        core_goal: MetadataGoal = VARIANT_DEFAULTS.schema_to_metadata_goal[
+        goal_input: MetadataGoal = VARIANT_DEFAULTS.schema_to_metadata_goal[
             test_record["schema"]
         ]
-        goal_input = {**core_goal, **ground_truth_goal}
         base_state: MassiCoreState = {
             "settings": {
                 "runtime_config": {
@@ -171,9 +150,10 @@ class Test_Massi_GBIF_Scenarios_X_Cases(ScenarioBasedSuite):
                     #        (the path is built from the same short_scenario_x_case_tag as the tracked runner).
                     "output_directory": str(
                         VARIANT_DEFAULTS.ground_experiment_path(
-                            Path("out") / test_record["short_scenario_x_case_tag"]
+                            Path("out")
+                            / VARIANT
+                            / test_record["short_scenario_x_case_tag"]
                         )
-                        / VARIANT
                     ),
                     "working_directory": str(
                         VARIANT_DEFAULTS.ground_experiment_path(
@@ -206,7 +186,7 @@ class Test_Massi_GBIF_Scenarios_X_Cases(ScenarioBasedSuite):
             try:
                 for attempt in Retrying(
                     stop=(
-                        stop_after_delay(one_and_half_hour_in_seconds)
+                        stop_after_delay(ONE_AND_HALF_HOUR_IN_SECONDS)
                         | stop_after_attempt(1)
                     )
                 ):

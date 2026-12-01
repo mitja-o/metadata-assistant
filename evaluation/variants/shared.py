@@ -1,8 +1,9 @@
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from pathlib import Path
-from time import time
+from time import perf_counter, time
 from typing import Any, ClassVar, Literal, TypedDict
 
 import pandas as pd
@@ -219,7 +220,24 @@ def pytest_generate_tests(metafunc: MetaScenarioSuite):
 # ============================
 
 
-def get_scenario_csv_path(log_group: str = "") -> Path:
+@contextmanager
+def timeit() -> Generator[Callable[[], float]]:
+    t1 = t2 = perf_counter()
+    yield lambda: t2 - t1
+    t2 = perf_counter()
+
+
+def get_cases_csv_path() -> Path:
+    """Return the path to the GBIF cases CSV.
+
+    Examples:
+        >>> get_cases_csv_path().as_posix()
+        'evaluation/runtime/gbif_cases.csv'
+    """
+    return Path("./evaluation/runtime/gbif_cases.csv")
+
+
+def get_scenario_csv_path(scenario_group: str = "") -> Path:
     """Return the path to the experiment scenarios CSV.
 
     Examples:
@@ -228,22 +246,10 @@ def get_scenario_csv_path(log_group: str = "") -> Path:
         >>> get_scenario_csv_path("run_01").as_posix()
         'evaluation/runtime/run_01/experiment_scenarios.csv'
     """
-    return Path("./evaluation/runtime/") / log_group / "experiment_scenarios.csv"
+    return Path("./evaluation/runtime/") / scenario_group / "experiment_scenarios.csv"
 
 
-def get_cases_csv_path(log_group: str = "") -> Path:
-    """Return the path to the GBIF cases CSV.
-
-    Examples:
-        >>> get_cases_csv_path().as_posix()
-        'evaluation/runtime/gbif_cases.csv'
-        >>> get_cases_csv_path("run_01").as_posix()
-        'evaluation/runtime/run_01/gbif_cases.csv'
-    """
-    return Path("./evaluation/runtime/") / log_group / "gbif_cases.csv"
-
-
-def get_scenario_x_case_log_csv_path(log_group: str = "") -> Path:
+def get_scenario_x_case_log_csv_path(scenario_group: str = "") -> Path:
     """Return the path to the scenario-by-case log CSV.
 
     Examples:
@@ -254,7 +260,7 @@ def get_scenario_x_case_log_csv_path(log_group: str = "") -> Path:
     """
     return (
         Path("./evaluation/runtime")
-        / log_group
+        / scenario_group
         / "experiment_cross_scenarios_cases.log.csv"
     )
 
@@ -267,16 +273,14 @@ def make_case_tag(scenario_tag: str, case_id: int) -> str:
     return f"c_{case_id}-x-{scenario_tag}"
 
 
-# FIXME: load_scenarios_x_cases is a copy of the tracked runner and has diverged (log_group);
-#        remove the duplication or share it so there is one source.
 def load_scenarios_x_cases(
     scenario_query: ScenarioSpec,
     case_head_limit: int | None = None,
 ) -> list[Scenario]:
-    log_group = scenario_query["variant"]
-    scenarios_csv = get_scenario_csv_path(log_group)
-    cases_csv = get_cases_csv_path(log_group)
-    scenario_x_case_log_csv = get_scenario_x_case_log_csv_path(log_group)
+    cases_csv = get_cases_csv_path()
+    scenario_group = scenario_query["variant"]
+    scenarios_csv = get_scenario_csv_path(scenario_group)
+    scenario_x_case_log_csv = get_scenario_x_case_log_csv_path(scenario_group)
 
     scenarios = pd.read_csv(scenarios_csv)
     scenarios["config"] = scenarios["config"].apply(json.loads)
@@ -308,7 +312,7 @@ def load_scenarios_x_cases(
         lambda r: make_case_tag(r["scenario_tag"], r["case_id"]), axis=1
     )
     cross_scenario_cases["short_scenario_x_case_tag"] = cross_scenario_cases.apply(
-        lambda t: f"c_{t['case_id']}-x-s_{t['scenario_id']}", axis=1
+        lambda t: f"v_{t['variant']}--c_{t['case_id']}-x-s_{t['scenario_id']}", axis=1
     )
 
     # -- filter out the logged scenario x case entries
@@ -329,7 +333,6 @@ def load_scenarios_x_cases(
     return [(i, r.to_dict()) for i, r in remaining_sources.iterrows()]
 
 
-# FIXME: build_log_entry is a copy of the tracked runner; import or share it so there is one source.
 def build_log_entry(
     scenario_x_case: ScenarioXCase,
     duration_seconds: float,
