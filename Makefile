@@ -66,13 +66,22 @@ evaluation/runtime/experiment_scenarios.csv: evaluation/defaults/experiment_scen
 	mkdir -p evaluation/runtime/
 	cp evaluation/defaults/experiment_scenarios.csv evaluation/runtime/experiment_scenarios.csv
 
-# run the experiments
+# run the core experiments
 .PHONY: evaluate
 evaluate: pyproject.toml evaluation evaluation/runtime/gbif_cases.csv evaluation/runtime/experiment_scenarios.csv
 	@echo "⚗️ Running the experiments"
 	mkdir -p evaluation/reports/runs/
 	uv run --group dev --group sandbox --group observability pytest --ignore=evaluation/variants evaluation \
 		| tee 'evaluation/reports/runs/run-$(shell date +%s).txt'
+
+
+# run the additional variant experiments
+.PHONY: evaluate-variants
+evaluate-variants evaluate-vvv:  pyproject.toml evaluation evaluation/runtime/gbif_cases.csv
+	@echo "⚗️ Running additional variant experiments"
+	mkdir -p evaluation/reports/runs/variants/
+	uv run --group dev --group sandbox --group observability pytest evaluation/variants \
+		| tee 'evaluation/reports/runs/variants/run-$(shell date +%s).txt'
 
 # Experiment Analyses
 # -------------------
