@@ -1,26 +1,18 @@
-# FIXME: implement the zero-provider operator.
-#        take author_interviewer module as a start.
-#        use the ab1 example prompt.
-
 import logging
 from functools import partial
 
 from langchain.messages import HumanMessage
 from langchain_core.messages import (
     BaseMessage,
-    RemoveMessage,
     SystemMessage,
 )
-from langchain_core.tools import tool
 from langgraph.graph import END, START, MessagesState, StateGraph
-from langgraph.prebuilt import ToolNode
 
 from massi.agents.team.operators._interface import (
     OperatorProps,
     OperatorRequest,
     OperatorResponse,
 )
-from massi.agents.team.telecom.author_proxy import IOAuthorQueryClient
 
 logger = logging.getLogger(__name__)
 
@@ -28,17 +20,12 @@ logger = logging.getLogger(__name__)
 # ---------
 
 
-class VA1_NoProviderOperatorProps(OperatorProps):
-    io_author_client: IOAuthorQueryClient
-
-
+type VA1_NoProviderOperatorProps = OperatorProps
 type VA1_NoProviderOperatorRequest = OperatorRequest
 
 
 class VA1_NoProviderOperatorResponse(OperatorResponse):
     """A local copy of the general operator response."""
-
-    ...
 
 
 # State
@@ -144,26 +131,6 @@ The following is the conclusion of a information search:
 """.strip()
 
 
-# Toolkit
-# -------
-
-
-def make_author_query_tool(author_query_client: IOAuthorQueryClient):
-    @tool
-    def query_author(query_statement: str) -> str:
-        """Asks the author for a specific piece of information via dialogue."""
-        try:
-            return author_query_client.ask(query_statement)
-        except Exception as e:
-            return f"Error: {str(e)}"
-
-    return query_author
-
-
-TOOL_NODE = "tools"
-"""A constant used to refer to the tool invocation node."""
-
-
 # Workflow Actions
 # ----------------
 
@@ -197,11 +164,9 @@ def call_operator_agent(
     assert props
     model = props["llm_client"]
     assert model
-    author_query_client = props["io_author_client"]
-    assert author_query_client
 
-    tools = [make_author_query_tool(author_query_client)]
-    agent = model.bind_tools(tools)
+    # NOTE: the no-provider operator agent is just the model without tools.
+    agent = model.bind_tools([])
 
     current_turn = state.get("current_turn", 0) + 1
 
@@ -223,66 +188,6 @@ def call_operator_agent(
     return {"messages": [response], "current_turn": current_turn}
 
 
-# *__Conditional__*
-def tool_or_finalize(state: VA1_NoProviderOperatorState) -> str:
-    return (
-        TOOL_NODE
-        if state["messages"][-1].tool_calls
-        else get_final_exploration_result.__name__
-    )
-
-
-def summarise_progress(
-    state: VA1_NoProviderOperatorState,
-    props: VA1_NoProviderOperatorProps | None = None,
-) -> VA1_NoProviderOperatorState:
-    assert props
-    model = props["llm_client"]
-    assert model
-
-    prompt = VA1_NoProviderOperatorPromptBuilder.progress_summary_prompt(
-        state["messages"], state.get("progress_summary", "")
-    )
-    response = model.invoke(prompt)
-
-    messages = state["messages"]
-    delete_messages = (
-        [RemoveMessage(id=m.id) for m in messages[:-2]] if len(messages) > 2 else []
-    )
-
-    return {"progress_summary": response.content, "messages": delete_messages}
-
-
-# *__Conditional__*
-def check_turn_budget(
-    state: VA1_NoProviderOperatorState,
-    props: VA1_NoProviderOperatorProps | None = None,
-) -> str:
-    """Decides if we allow the agent another turn or force a halt."""
-    current_turn = state.get("current_turn", 0)
-    turn_limit = props.get("turn_limit", 7)
-
-    if current_turn >= turn_limit:
-        return halt_on_exceeded_budget.__name__
-
-    return call_operator_agent.__name__
-
-
-def halt_on_exceeded_budget(
-    state: VA1_NoProviderOperatorState,
-    props: VA1_NoProviderOperatorProps | None = None,
-) -> VA1_NoProviderOperatorState:
-    halt_content = (
-        VA1_NoProviderOperatorPromptBuilder.generate_halting_explanation(
-            props["turn_limit"],
-            state["request"]["instruction"],
-            state["progress_summary"],
-        )
-    )
-    halt_msg = SystemMessage(content=halt_content)
-    return {"messages": [halt_msg], "exploration_result": halt_msg}
-
-
 def get_final_exploration_result(
     state: VA1_NoProviderOperatorState,
 ) -> VA1_NoProviderOperatorState:
@@ -302,9 +207,9 @@ def summarise_output_result(
     prompt = VA1_NoProviderOperatorPromptBuilder.format_output_prompt(
         raw_result, progress_summary
     )
-    response = model.with_structured_output(
-        VA1_NoProviderOperatorResponse
-    ).invoke(prompt)
+    response = model.with_structured_output(VA1_NoProviderOperatorResponse).invoke(
+        prompt
+    )
     return {"final_output": response}
 
 
@@ -314,13 +219,10 @@ def summarise_output_result(
 
 def va1_create_operator_subgraph(props: VA1_NoProviderOperatorProps):
     builder = StateGraph(VA1_NoProviderOperatorState)
-    author_query_client = props["io_author_client"]
 
     nodes = [
         (refuse_processing, {}),
         (call_operator_agent, {"props": props}),
-        (summarise_progress, {"props": props}),
-        (halt_on_exceeded_budget, {"props": props}),
         (get_final_exploration_result, {}),
         (summarise_output_result, {"props": props}),
     ]
@@ -330,31 +232,16 @@ def va1_create_operator_subgraph(props: VA1_NoProviderOperatorProps):
         node_func = partial(fn, **kwargs) if kwargs else fn
         builder.add_node(node_name, node_func)
 
-    builder.add_node(TOOL_NODE, ToolNode([make_author_query_tool(author_query_client)]))
-
     # --- Edges ---
     builder.add_conditional_edges(START, check_for_usable_request)
 
     # Refusal branch
     builder.add_edge(refuse_processing.__name__, summarise_output_result.__name__)
 
-    # Interview branch
-    builder.add_conditional_edges(
-        call_operator_agent.__name__,
-        tool_or_finalize,
-        [TOOL_NODE, get_final_exploration_result.__name__],
-    )
-
-    builder.add_edge(TOOL_NODE, summarise_progress.__name__)
-
-    builder.add_conditional_edges(
-        summarise_progress.__name__,
-        partial(check_turn_budget, props=props),
-        [call_operator_agent.__name__, halt_on_exceeded_budget.__name__],
-    )
-
+    # From operator directly to final exploration result
     builder.add_edge(
-        halt_on_exceeded_budget.__name__, get_final_exploration_result.__name__
+        call_operator_agent.__name__,
+        get_final_exploration_result.__name__,
     )
     builder.add_edge(
         get_final_exploration_result.__name__, summarise_output_result.__name__
