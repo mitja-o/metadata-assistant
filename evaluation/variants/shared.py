@@ -326,7 +326,7 @@ def load_scenarios_x_cases(
                 )
             ]
             if (logged_case_tags := scenario_x_case_log["scenario_x_case_tag"].tolist())
-            else []
+            else pd.DataFrame()
         )
     )
 
