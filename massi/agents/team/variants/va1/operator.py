@@ -47,15 +47,15 @@ class VA1_NoProviderOperatorResponse(OperatorResponse):
 
 class VA1_NoProviderOperatorState(MessagesState, total=False):
     request: VA1_NoProviderOperatorRequest
-    """The request sent to the interviewer"""
+    """The request sent to the operator"""
     current_turn: int = 0
-    """Current number of questions asked to the author."""
+    """Current number of operator turns."""
     progress_summary: str
-    """Summary of the progress and actions take so far"""
+    """Summary of the progress and actions taken so far"""
     exploration_result: BaseMessage
     """The raw outcome (AI conclusion or error message) before formal formatting."""
     final_output: VA1_NoProviderOperatorResponse
-    """The final structured outcome of the interview."""
+    """The final structured outcome."""
 
 
 # System Prompts
