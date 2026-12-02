@@ -12,7 +12,6 @@ from massi.agents.workflow import (
     Dependencies,
     MassiGoalResolutionState,
     MassiWorkflow,
-    check_is_plan_usable,
     invoke_metadata_blueprint_architect,
     make_gap_derivation_plan,
     prepare_metadata_blueprint_architect,
@@ -90,6 +89,25 @@ def va1_export_metadata(state: MassiGoalResolutionState) -> MassiGoalResolutionS
     output_file.write_text(working_metadata)
     return {}
 
+# *__Conditional__*
+def va1_check_is_plan_usable(
+    state: MassiGoalResolutionState, dependencies: Dependencies | None = None
+) -> str:
+    valid_gap_tasks: VerifiedMetadataGapDerivationPlan = take_valid_plan_tasks(state)
+    total_steps_count = len(valid_gap_tasks["gaps"])
+
+    if total_steps_count < len(state["verified_gap_derivation_plan"]["gaps"]):
+        logger.warning(
+            "Some gap task are not valid and are not included for execution."
+        )
+
+    current_pointer = state["current_gap_task_pointer"]
+    completed = total_steps_count <= current_pointer
+    if completed:
+        return va1_export_metadata.__name__
+    else:
+        return va1_prepare_derivation_instruction.__name__
+
 
 # Graph construction
 # ------------------
@@ -135,7 +153,7 @@ def va1_build_goal_resolution_graph(
     # -- export if completed, otherwise process
     builder.add_conditional_edges(
         verify_gap_derivation_plan.__name__,
-        check_is_plan_usable,
+        va1_check_is_plan_usable,
         [
             va1_export_metadata.__name__,
             va1_prepare_derivation_instruction.__name__,
