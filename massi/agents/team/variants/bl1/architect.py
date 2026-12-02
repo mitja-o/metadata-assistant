@@ -16,8 +16,6 @@ from massi.agents.team.architect import MetadataArchitect
 # :::::::::::
 
 
-# FIXME: BL1 DwC-T prompt: add a doctest that diffs this prompt against the original DwC-T Architect prompt
-#        with the context block fixed (criterion 4).
 class BL1__DarwinCoreArchitect(MetadataArchitect):
     """Darwin Core Text (DwC-T) specialised architect that fully accomplishes metadata construction."""
 
