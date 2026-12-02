@@ -28,14 +28,14 @@ logger = logging.getLogger(__name__)
 # ---------
 
 
-class VA1_InformationSearchOperatorProps(OperatorProps):
+class VA1_NoProviderOperatorProps(OperatorProps):
     io_author_client: IOAuthorQueryClient
 
 
-type VA1_InformationSearchOperatorRequest = OperatorRequest
+type VA1_NoProviderOperatorRequest = OperatorRequest
 
 
-class VA1_InformationSearchOperatorResponse(OperatorResponse):
+class VA1_NoProviderOperatorResponse(OperatorResponse):
     """A local copy of the general operator response."""
 
     ...
@@ -45,8 +45,8 @@ class VA1_InformationSearchOperatorResponse(OperatorResponse):
 # -----
 
 
-class VA1_InformationSearchOperatorState(MessagesState, total=False):
-    request: VA1_InformationSearchOperatorRequest
+class VA1_NoProviderOperatorState(MessagesState, total=False):
+    request: VA1_NoProviderOperatorRequest
     """The request sent to the interviewer"""
     current_turn: int = 0
     """Current number of questions asked to the author."""
@@ -54,7 +54,7 @@ class VA1_InformationSearchOperatorState(MessagesState, total=False):
     """Summary of the progress and actions take so far"""
     exploration_result: BaseMessage
     """The raw outcome (AI conclusion or error message) before formal formatting."""
-    final_output: VA1_InformationSearchOperatorResponse
+    final_output: VA1_NoProviderOperatorResponse
     """The final structured outcome of the interview."""
 
 
@@ -62,7 +62,7 @@ class VA1_InformationSearchOperatorState(MessagesState, total=False):
 # --------------
 
 
-class VA1_InformationSearchOperatorPromptBuilder:
+class VA1_NoProviderOperatorPromptBuilder:
     @staticmethod
     def system_prompt(instruction: str, turn_limit: int, current_turn: int) -> str:
         return f"""
@@ -92,7 +92,7 @@ Your current mission is defined by this instruction:
 """.strip()
 
     @staticmethod
-    def refuse_processing_prompt(request: VA1_InformationSearchOperatorRequest) -> str:
+    def refuse_processing_prompt(request: VA1_NoProviderOperatorRequest) -> str:
         return f"""
 ### ROLE
 You are the Metadata Interviewer. You cannot proceed because the request is malformed.
@@ -215,20 +215,20 @@ TOOL_NODE = "tools"
 
 
 # *__Conditional__*
-def check_for_usable_request(state: VA1_InformationSearchOperatorState):
+def check_for_usable_request(state: VA1_NoProviderOperatorState):
     if not state["request"]["instruction"]:
         return refuse_processing.__name__
     return call_operator_agent.__name__
 
 
 def refuse_processing(
-    state: VA1_InformationSearchOperatorState,
-    props: VA1_InformationSearchOperatorProps | None = None,
-) -> VA1_InformationSearchOperatorState:
+    state: VA1_NoProviderOperatorState,
+    props: VA1_NoProviderOperatorProps | None = None,
+) -> VA1_NoProviderOperatorState:
     assert props
     model = props["llm_client"]
     assert model
-    prompt = VA1_InformationSearchOperatorPromptBuilder.refuse_processing_prompt(
+    prompt = VA1_NoProviderOperatorPromptBuilder.refuse_processing_prompt(
         state["request"]
     )
     response = model.invoke(prompt)
@@ -237,9 +237,9 @@ def refuse_processing(
 
 
 def call_operator_agent(
-    state: VA1_InformationSearchOperatorState,
-    props: VA1_InformationSearchOperatorProps | None = None,
-) -> VA1_InformationSearchOperatorState:
+    state: VA1_NoProviderOperatorState,
+    props: VA1_NoProviderOperatorProps | None = None,
+) -> VA1_NoProviderOperatorState:
     assert props
     model = props["llm_client"]
     assert model
@@ -251,7 +251,7 @@ def call_operator_agent(
 
     current_turn = state.get("current_turn", 0) + 1
 
-    system_prompt = VA1_InformationSearchOperatorPromptBuilder.system_prompt(
+    system_prompt = VA1_NoProviderOperatorPromptBuilder.system_prompt(
         state["request"]["instruction"], props["turn_limit"], current_turn
     )
     progress_context = SystemMessage(
@@ -270,7 +270,7 @@ def call_operator_agent(
 
 
 # *__Conditional__*
-def tool_or_finalize(state: VA1_InformationSearchOperatorState) -> str:
+def tool_or_finalize(state: VA1_NoProviderOperatorState) -> str:
     return (
         TOOL_NODE
         if state["messages"][-1].tool_calls
@@ -279,14 +279,14 @@ def tool_or_finalize(state: VA1_InformationSearchOperatorState) -> str:
 
 
 def summarise_progress(
-    state: VA1_InformationSearchOperatorState,
-    props: VA1_InformationSearchOperatorProps | None = None,
-) -> VA1_InformationSearchOperatorState:
+    state: VA1_NoProviderOperatorState,
+    props: VA1_NoProviderOperatorProps | None = None,
+) -> VA1_NoProviderOperatorState:
     assert props
     model = props["llm_client"]
     assert model
 
-    prompt = VA1_InformationSearchOperatorPromptBuilder.progress_summary_prompt(
+    prompt = VA1_NoProviderOperatorPromptBuilder.progress_summary_prompt(
         state["messages"], state.get("progress_summary", "")
     )
     response = model.invoke(prompt)
@@ -301,8 +301,8 @@ def summarise_progress(
 
 # *__Conditional__*
 def check_turn_budget(
-    state: VA1_InformationSearchOperatorState,
-    props: VA1_InformationSearchOperatorProps | None = None,
+    state: VA1_NoProviderOperatorState,
+    props: VA1_NoProviderOperatorProps | None = None,
 ) -> str:
     """Decides if we allow the agent another turn or force a halt."""
     current_turn = state.get("current_turn", 0)
@@ -315,11 +315,11 @@ def check_turn_budget(
 
 
 def halt_on_exceeded_budget(
-    state: VA1_InformationSearchOperatorState,
-    props: VA1_InformationSearchOperatorProps | None = None,
-) -> VA1_InformationSearchOperatorState:
+    state: VA1_NoProviderOperatorState,
+    props: VA1_NoProviderOperatorProps | None = None,
+) -> VA1_NoProviderOperatorState:
     halt_content = (
-        VA1_InformationSearchOperatorPromptBuilder.generate_halting_explanation(
+        VA1_NoProviderOperatorPromptBuilder.generate_halting_explanation(
             props["turn_limit"],
             state["request"]["instruction"],
             state["progress_summary"],
@@ -330,26 +330,26 @@ def halt_on_exceeded_budget(
 
 
 def get_final_exploration_result(
-    state: VA1_InformationSearchOperatorState,
-) -> VA1_InformationSearchOperatorState:
+    state: VA1_NoProviderOperatorState,
+) -> VA1_NoProviderOperatorState:
     last_message = state["messages"][-1]
     return {"exploration_result": last_message}
 
 
 def summarise_output_result(
-    state: VA1_InformationSearchOperatorState,
-    props: VA1_InformationSearchOperatorProps | None = None,
-) -> VA1_InformationSearchOperatorState:
+    state: VA1_NoProviderOperatorState,
+    props: VA1_NoProviderOperatorProps | None = None,
+) -> VA1_NoProviderOperatorState:
     assert props
     model = props["llm_client"]
     assert model
     raw_result = state["exploration_result"].content
     progress_summary = state.get("progress_summary", "No progress summary available.")
-    prompt = VA1_InformationSearchOperatorPromptBuilder.format_output_prompt(
+    prompt = VA1_NoProviderOperatorPromptBuilder.format_output_prompt(
         raw_result, progress_summary
     )
     response = model.with_structured_output(
-        VA1_InformationSearchOperatorResponse
+        VA1_NoProviderOperatorResponse
     ).invoke(prompt)
     return {"final_output": response}
 
@@ -358,8 +358,8 @@ def summarise_output_result(
 # -------------
 
 
-def va1_create_operator_subgraph(props: VA1_InformationSearchOperatorProps):
-    builder = StateGraph(VA1_InformationSearchOperatorState)
+def va1_create_operator_subgraph(props: VA1_NoProviderOperatorProps):
+    builder = StateGraph(VA1_NoProviderOperatorState)
     author_query_client = props["io_author_client"]
 
     nodes = [
@@ -414,14 +414,14 @@ def va1_create_operator_subgraph(props: VA1_InformationSearchOperatorProps):
 # ----------------------
 
 
-class VA1_InformationSearchOperatorAgent:
-    def __init__(self, props: VA1_InformationSearchOperatorProps):
+class VA1_NoProviderOperatorAgent:
+    def __init__(self, props: VA1_NoProviderOperatorProps):
         self._props = props
         self.client = va1_create_operator_subgraph(self._props)
 
     def invoke(
-        self, request: VA1_InformationSearchOperatorRequest
-    ) -> VA1_InformationSearchOperatorState:
+        self, request: VA1_NoProviderOperatorRequest
+    ) -> VA1_NoProviderOperatorState:
         runnable_config = {"recursion_limit": self._props.get("recursion_limit", 25)}
         try:
             return self.client.invoke({"request": request}, config=runnable_config)
