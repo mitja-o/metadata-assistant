@@ -5,7 +5,7 @@ from massi.agents.team._dto import MetadataGapTask, XMLBlueprintGapPattern
 from massi.agents.team.instructors import GapDerivationInstructor
 
 
-class VA1_NoProviderGapDerivationInstructor(GapDerivationInstructor):
+class VA1_NoProviderInstructor(GapDerivationInstructor):
     def __init__(self, llm_client: BaseChatModel):
         self._client = llm_client
 

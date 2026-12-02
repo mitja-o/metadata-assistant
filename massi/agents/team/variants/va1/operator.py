@@ -1,6 +1,8 @@
+import json
 import logging
 from functools import partial
 
+from langchain.chat_models import BaseChatModel
 from langchain.messages import HumanMessage
 from langchain_core.messages import (
     BaseMessage,
@@ -8,6 +10,12 @@ from langchain_core.messages import (
 )
 from langgraph.graph import END, START, MessagesState, StateGraph
 
+from massi.agents.team._dto import (
+    MetadataGapTaskOutcome,
+    VerifiedMetadataGapTask,
+    XMLBlueprintGapPattern,
+)
+from massi.agents.team.operators import GapDerivationOperator
 from massi.agents.team.operators._interface import (
     OperatorProps,
     OperatorRequest,
@@ -277,3 +285,49 @@ class VA1_NoProviderOperatorAgent:
                     "success": False,
                 },
             }
+
+
+# Operator Interface
+# ------------------
+
+
+class VA1_NoProviderOperator(GapDerivationOperator):
+    def __init__(
+        self,
+        llm_client: BaseChatModel,
+        recursion_limit: int = 25,
+        turn_limit: int = 7,
+    ):
+        self._agent = VA1_NoProviderOperatorAgent(
+            {
+                "llm_client": llm_client,
+                "recursion_limit": recursion_limit,
+                "turn_limit": turn_limit,
+            }
+        )
+
+    def invoke(
+        self,
+        prompt: str,
+        task: VerifiedMetadataGapTask,
+    ) -> MetadataGapTaskOutcome:
+        request: VA1_NoProviderOperatorRequest = {
+            "instruction": prompt,
+            "plaintext_files": task["gap_scope_plaintext_files"],
+            "tabular_files": task["gap_scope_tabular_files"],
+        }
+        response: VA1_NoProviderOperatorResponse = self._agent.invoke(request)[
+            "final_output"
+        ]
+
+        if response["result_value"]:
+            result = response["result_value"]
+        else:
+            result = json.dumps(
+                XMLBlueprintGapPattern.get_gap_pattern(
+                    task["gap_id"],
+                    f"{task['gap_type']}-{response["success"]=}-{response["status"]=}",
+                    {response["outcome"]},
+                )
+            )
+        return {"result": {"content": result}, "task": task}
