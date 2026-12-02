@@ -12,11 +12,9 @@ from massi.agents.workflow import (
     Dependencies,
     MassiGoalResolutionState,
     MassiWorkflow,
-    _is_ground_truth_metadata_given,
     check_is_plan_usable,
     invoke_metadata_blueprint_architect,
     make_gap_derivation_plan,
-    mask_ground_truth_metadata,
     prepare_metadata_blueprint_architect,
     synthesize_metadata,
     take_valid_plan_tasks,
@@ -103,7 +101,6 @@ def va1_build_goal_resolution_graph(
     builder = StateGraph(MassiGoalResolutionState)
 
     nodes = [
-        (mask_ground_truth_metadata, {"dependencies": dependencies}),
         (prepare_metadata_blueprint_architect, {"dependencies": dependencies}),
         (invoke_metadata_blueprint_architect, {"dependencies": dependencies}),
         (make_gap_derivation_plan, {"dependencies": dependencies}),
@@ -123,18 +120,10 @@ def va1_build_goal_resolution_graph(
         START,
         prepare_metadata_blueprint_architect.__name__,
     )
-    # -- allows to bypass the architect for ablation studies
-    builder.add_conditional_edges(
-        prepare_metadata_blueprint_architect.__name__,
-        _is_ground_truth_metadata_given,
-        [
-            mask_ground_truth_metadata.__name__,
-            invoke_metadata_blueprint_architect.__name__,
-        ],
-    )
-    # -- go directly from the masking to planning
+    # -- go directly to the architect
     builder.add_edge(
-        mask_ground_truth_metadata.__name__, make_gap_derivation_plan.__name__
+        prepare_metadata_blueprint_architect.__name__,
+        invoke_metadata_blueprint_architect.__name__,
     )
     # -- regular 'full' flow with arhchitect
     builder.add_edge(
