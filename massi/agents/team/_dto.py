@@ -36,8 +36,22 @@ class MetadataLevel(IntEnum):
     """Granular metadata for a single observation, file, sample, or granular data point."""
 
 
+# Extra Execution Variants
+# ------------------------
+
+
+class ExtraExecutionVariants(StrEnum):
+    VA1_OPERATOR_INSTRUCTOR_NO_PROVIDER = "va1"
+    VA2_SINGLE_POPULATOR_NO_PROVIDER = "va2"
+
+
 type SupportedMetadataGoals = Literal["darwin_core", "eml"]
-type MassiExecutionMode = Literal["data-focus", "author-focus"]
+type MassiExecutionMode = Literal[
+    "data-focus",
+    "author-focus",
+    ExtraExecutionVariants.VA1_OPERATOR_INSTRUCTOR_NO_PROVIDER,
+    ExtraExecutionVariants.VA2_SINGLE_POPULATOR_NO_PROVIDER,
+]
 
 
 class MetadataGoal(TypedDict):
