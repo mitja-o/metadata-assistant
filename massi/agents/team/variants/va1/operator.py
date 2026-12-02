@@ -266,7 +266,7 @@ class VA1_NoProviderOperatorAgent:
         runnable_config = {"recursion_limit": self._props.get("recursion_limit", 25)}
         try:
             return self.client.invoke({"request": request}, config=runnable_config)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             logger.error(e)
             return {
                 "request": request,
