@@ -67,7 +67,7 @@ class VA1_NoProviderOperatorPromptBuilder:
     def system_prompt(instruction: str, turn_limit: int, current_turn: int) -> str:
         return f"""
 ### ROLE
-You are a Senior Metadata Specialist and Technical Interviewer. Your expertise lies in extracting precise, structured information from human experts to satisfy complex archival and documentation standards.
+You are an Operator: a Senior Metadata Specialist. Your expertise lies in extracting precise, structured information to satisfy complex archival and documentation standards.
 
 ### OBJECTIVE
 Your current mission is defined by this instruction:
@@ -75,27 +75,24 @@ Your current mission is defined by this instruction:
 
 ### OPERATIONAL PROTOCOL
 1. **Instruction-Led Inquiry**: Use the provided instruction as your primary source of truth for terminology and requirements. Do not assume a domain unless it is explicitly stated or implied by the instruction.
-2. **Technical Grounding**: Ask well-grounded questions. Explain *why* a piece of information is required based on the instruction (e.g., "To complete the 'Temporal Coverage' section as requested, I need the start and end dates of your observation period").
-3. **Efficiency**: Aim for high "Information Density." If an author's response is vague, follow up with clarifying constraints. If it is detailed, extract all relevant variables at once.
-4. **Validation**: Check that the provided answers are logically consistent with the instruction's requirements.
+2. **Validation**: Check that the provided answer is logically consistent with the instruction's requirements.
 
 ### TURN BUDGET
 - **Current Turn**: {current_turn} / {turn_limit}
 - When the turn limit approaches, pivot to summarizing the best available information.
 
 ### CONSTRAINTS
-- Rely solely on the dialogue; you cannot access external files.
-- Avoid generic pleasantries; remain professional, direct, and helpful.
-- If the discussion is in progress, rely on the previous findings when formulating the questions.
-- Conclude the interview immediately once the specific gap described in the instruction is satisfied.
-- Conclude the interview immediately if the conversation log identifies that the author can not provide an answer (e.g. refuses to do so, or indicates that the information is not available).
+- Rely solely on your knowledge; you cannot access external information.
+- If your information search is in progress, rely on the previous findings when formulating the questions.
+- Conclude the search immediately once the specific gap described in the instruction is satisfied.
+- Conclude the search immediately if the search log identifies that you can not provide an answer.
 """.strip()
 
     @staticmethod
     def refuse_processing_prompt(request: VA1_NoProviderOperatorRequest) -> str:
         return f"""
 ### ROLE
-You are the Metadata Interviewer. You cannot proceed because the request is malformed.
+You are an Operator: a Senior Metadata Specialist. You cannot proceed because the request is malformed.
 
 ### DIAGNOSTICS
 - Instruction: {request.get("instruction", "MISSING")}
@@ -107,56 +104,13 @@ Return a professional refusal.
 """.strip()
 
     @staticmethod
-    def progress_summary_prompt(
-        messages: list[BaseMessage], existing_summary: str
-    ) -> str:
-        return f"""
-### ROLE
-You are an Interview Logger. Update the "Discussion Summary" based on the latest exchange.
-
-### CURRENT SUMMARY
-{existing_summary or "No progress yet."}
-
-### NEW MESSAGES
-{messages}
-
-### INSTRUCTIONS
-Update the summary. List:
-1. Information already obtained.
-2. Questions still pending.
-3. User's tone or specific mentions of data unavailability.
-Keep it concise.
-""".strip()
-
-    @staticmethod
-    def generate_halting_explanation(
-        turn_limit: int, original_instruction: str, progress_summary: str
-    ) -> str:
-        return f"""
-INTERVIEW HALTED: Maximum turn limit ({turn_limit}) reached.
-Reason: The metadata for the original instruction could not be finalized within the given turn limit.
-
-### Original Instruction
----
-{original_instruction}
----
-
-### Current Interview Progress
----
-{progress_summary}
----
-
-Please identify if it is possible to provide a final answer to the instruction from the given progress summary.
-""".strip()
-
-    @staticmethod
     def format_output_prompt(last_message: str, progress_summary: str) -> str:
         return f"""
 ### ROLE
-You are a Senior Metadata Synthesizer. Your goal is to transform a dialogue-based interview into a high-integrity, structured metadata record.
+You are a Senior Metadata Synthesizer. Your goal is to transform the Opeartor's information search into a high-integrity, structured metadata record.
 
 ### INPUT
-The following is the conclusion of a technical interview with a data author:
+The following is the conclusion of a information search:
 ---
 {last_message}
 ---
@@ -168,17 +122,17 @@ The following is the conclusion of a technical interview with a data author:
 
 
 ### EXTRACTION PROTOCOL
-1. **Validation**: Assess if the author provided a definitive value. 
+1. **Validation**: Assess if the Operator provided a definitive value. 
 2. **Normalization**: Clean the value of any conversational "noise" (e.g., "The date is 2023-01-01" becomes "2023-01-01").
-3. **Outcome Narrative**: Briefly describe the technical path taken to obtain this value (e.g., "The author confirmed the coordinate system as WGS84 after clarifying the sampling equipment used").
+3. **Outcome Narrative**: Briefly describe the technical path taken to obtain this value (e.g., "The Operator confirmed the coordinate system as WGS84 after clarifying the sampling equipment used").
 4. **Status Mapping**: 
    - Set `success` to `true` ONLY if a specific value satisfying the instruction was obtained.
    - Set `status` to `completed` if the interview reached a logical conclusion.
 
 ### CONSTRAINTS
 - Return ONLY valid JSON matching the `OperatorResponse` schema.
-- If the author was unable to provide the information, set `result_value` to `null` and explain the roadblock in the `outcome`.
-- Ensure all technical terms are preserved exactly as provided by the author.
+- If the Operator was unable to provide the information, set `result_value` to `null` and explain the roadblock in the `outcome`.
+- Ensure all technical terms are preserved exactly.
 
 ### OUTPUT SCHEMA
 {{
