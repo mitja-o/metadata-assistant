@@ -16,8 +16,10 @@ from evaluation.variants.shared import (
     ScenarioBasedSuite,
     ScenarioXCase,
     build_log_entry,
+    build_subgraph_dependencies,
     get_scenario_x_case_log_csv_path,
     load_scenarios_x_cases,
+    merge_dependencies,
     pytest_generate_tests,
     timeit,
 )
@@ -27,13 +29,7 @@ from massi.agents.team.planner import DarwinCorePlanner, EMLPlanner
 from massi.agents.team.variants.va1.instructor import VA1_NoProviderInstructor
 from massi.agents.team.variants.va1.operator import VA1_NoProviderOperator
 from massi.agents.variants.va1_workflow import va1_build_goal_resolution_graph
-from massi.agents.workflow import (
-    Dependencies,
-    MassiCoreState,
-    MassiResolutionWorkflowGraph,
-    MassiWorkflow,
-    build_graph,
-)
+from massi.agents.workflow import Dependencies, MassiCoreState, build_graph
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +38,7 @@ load_dotenv()
 # Additional Evaluation Variants
 # ------------------------------
 
-VARIANT = ExtraExecutionVariants.VA1_SINGLE_POPULATOR_NO_PROVIDER
+VARIANT = ExtraExecutionVariants.VA1_OPERATOR_INSTRUCTOR_NO_PROVIDER
 
 # VA1 Variant Setup
 # -----------------
@@ -65,15 +61,6 @@ def build_core_dependencies(
             VARIANT: VA1_NoProviderOperator(core_llm, recursion_limit=25, turn_limit=5)
         },
     }
-
-
-# FIXME: build_subgraph_dependencies and merge_dependencies are copies of the tracked runner; import them.
-def build_subgraph_dependencies(graph: MassiWorkflow[MassiResolutionWorkflowGraph]):
-    return {"metadata_resolution_subgraph": graph}
-
-
-def merge_dependencies(dependencies: Dependencies, extras: Dependencies):
-    return dict(**dependencies, **extras)
 
 
 # Experiment Execution
@@ -151,8 +138,6 @@ class Test_Massi_GBIF_Scenarios_X_Cases(ScenarioBasedSuite):
         base_state: MassiCoreState = {
             "settings": {
                 "runtime_config": {
-                    # FIXME: check that this BL1 output directory cannot overwrite the original outputs of the same case
-                    #        (the path is built from the same short_scenario_x_case_tag as the tracked runner).
                     "output_directory": str(
                         VARIANT_DEFAULTS.ground_experiment_path(
                             Path("out")

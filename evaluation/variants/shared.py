@@ -18,6 +18,11 @@ from massi.agents.interfaces import (
 )
 from massi.agents.team._dto import MetadataGoal, MetadataLevel, MetadataScope
 from massi.agents.team.telecom.author_proxy import create_openai_embeddings
+from massi.agents.workflow import (
+    Dependencies,
+    MassiResolutionWorkflowGraph,
+    MassiWorkflow,
+)
 
 
 # FIXME: VARIANT_DEFAULTS is copied from the tracked runner's DEFAULTS; remove the duplication or import it so there is
@@ -137,6 +142,7 @@ class VARIANT_DEFAULTS:
 
 # Scenario Constructs
 # ===================
+type SupportedMetadataSchemaAbbreviations = Literal["dwc", "eml"]
 
 
 class ScenarioConfig(TypedDict, total=False):
@@ -147,8 +153,6 @@ class ScenarioConfig(TypedDict, total=False):
     rag_llm: str
 
 
-# FIXME: scenario constructs (ScenarioSpec, DataCase, ScenarioXCase, ...) are copied from the tracked
-#        runner; import them so there is one source.
 class ScenarioSpec(TypedDict, total=False):
     # -- computed identifier
     scenario_id: int
@@ -156,7 +160,7 @@ class ScenarioSpec(TypedDict, total=False):
     # -- provided spec details
     idx: int
     variant: str
-    schema: str
+    schema: SupportedMetadataSchemaAbbreviations
     strategy: str
     provider: str
     config: ScenarioConfig
@@ -350,3 +354,15 @@ def build_log_entry(
             }
         ]
     )
+
+
+# Workflow Building
+# -----------------
+
+
+def build_subgraph_dependencies(graph: MassiWorkflow[MassiResolutionWorkflowGraph]):
+    return {"metadata_resolution_subgraph": graph}
+
+
+def merge_dependencies(dependencies: Dependencies, extras: Dependencies):
+    return dict(**dependencies, **extras)

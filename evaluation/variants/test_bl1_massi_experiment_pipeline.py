@@ -16,8 +16,10 @@ from evaluation.variants.shared import (
     ScenarioBasedSuite,
     ScenarioXCase,
     build_log_entry,
+    build_subgraph_dependencies,
     get_scenario_x_case_log_csv_path,
     load_scenarios_x_cases,
+    merge_dependencies,
     pytest_generate_tests,
     timeit,
 )
@@ -32,8 +34,6 @@ from massi.agents.variants.bl1_workflow import bl1_build_goal_resolution_graph
 from massi.agents.workflow import (
     Dependencies,
     MassiCoreState,
-    MassiResolutionWorkflowGraph,
-    MassiWorkflow,
     build_graph,
 )
 
@@ -53,22 +53,12 @@ VARIANT = "bl1"
 def build_core_dependencies(
     core_llm: BaseChatModel,
 ) -> Dependencies:
-    architect_map = {
-        "darwin_core": BL1__DarwinCoreArchitect(core_llm),
-        "eml": BL1__EMLArchitect(core_llm),
-    }
     return {
-        "architect_map": architect_map,
+        "architect_map": {
+            "darwin_core": BL1__DarwinCoreArchitect(core_llm),
+            "eml": BL1__EMLArchitect(core_llm),
+        },
     }
-
-
-# FIXME: build_subgraph_dependencies and merge_dependencies are copies of the tracked runner; import them.
-def build_subgraph_dependencies(graph: MassiWorkflow[MassiResolutionWorkflowGraph]):
-    return {"metadata_resolution_subgraph": graph}
-
-
-def merge_dependencies(dependencies: Dependencies, extras: Dependencies):
-    return dict(**dependencies, **extras)
 
 
 # Experiment Execution
@@ -146,8 +136,6 @@ class Test_Massi_GBIF_Scenarios_X_Cases(ScenarioBasedSuite):
         base_state: MassiCoreState = {
             "settings": {
                 "runtime_config": {
-                    # FIXME: check that this BL1 output directory cannot overwrite the original outputs of the same case
-                    #        (the path is built from the same short_scenario_x_case_tag as the tracked runner).
                     "output_directory": str(
                         VARIANT_DEFAULTS.ground_experiment_path(
                             Path("out")
