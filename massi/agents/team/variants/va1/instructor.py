@@ -30,7 +30,7 @@ Generate an "Operator Instruction". This instruction must guide the Operator Age
         self, task: MetadataGapTask, architect_prompt: str, xml_blueprint: str
     ) -> str:
         return f"""
-Based on the following context, formulate a strategic interview guide for the operator agent:
+Based on the following context, formulate a strategic search guide for the operator agent:
 
 ### CURRENT GAP TO FILL
 - **Gap ID**: {task["gap_id"]}
@@ -48,7 +48,7 @@ Based on the following context, formulate a strategic interview guide for the op
 
 ### YOUR TASK
 Generate a prompt for the Operator Agent. The prompt should include:
-1. A question to answer for populating the gap.
+1. A suggested opening question for the operator.
 2. A list of specific details or "probes" to ask if the first answer is too vague.
 3. Instructions on how to map the answer back to the required {task["gap_type"]} format.
 """.strip()
