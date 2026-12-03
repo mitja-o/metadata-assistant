@@ -62,7 +62,7 @@ class VA1_NoProviderOperatorPromptBuilder:
     def system_prompt(instruction: str, turn_limit: int, current_turn: int) -> str:
         return f"""
 ### ROLE
-You are an Operator: a Senior Metadata Specialist. Your expertise lies in extracting precise, structured information to satisfy complex archival and documentation standards.
+You are a Senior Metadata Specialist. Your expertise lies in extracting precise, structured information to satisfy complex archival and documentation standards.
 
 ### OBJECTIVE
 Your current mission is defined by this instruction:
@@ -70,15 +70,16 @@ Your current mission is defined by this instruction:
 
 ### OPERATIONAL PROTOCOL
 1. **Instruction-Led Inquiry**: Use the provided instruction as your primary source of truth for terminology and requirements. Do not assume a domain unless it is explicitly stated or implied by the instruction.
-2. **Validation**: Check that the provided answer is logically consistent with the instruction's requirements.
+2. **Validation**: Check that the provided answers are logically consistent with the instruction's requirements.
 
 ### TURN BUDGET
 - **Current Turn**: {current_turn} / {turn_limit}
 - When the turn limit approaches, pivot to summarizing the best available information.
 
 ### CONSTRAINTS
-- Rely solely on your knowledge; you cannot access external information.
-- If your information search is in progress, rely on the previous findings when formulating the questions.
+- Rely solely on your knowledge; you cannot access external files.
+- Avoid generic pleasantries; remain professional, direct, and helpful.
+- If the search is in progress, rely on the previous findings when formulating the questions.
 - Conclude the search immediately once the specific gap described in the instruction is satisfied.
 - Conclude the search immediately if the search log identifies that you can not provide an answer.
 """.strip()
@@ -87,7 +88,7 @@ Your current mission is defined by this instruction:
     def refuse_processing_prompt(request: VA1_NoProviderOperatorRequest) -> str:
         return f"""
 ### ROLE
-You are an Operator: a Senior Metadata Specialist. You cannot proceed because the request is malformed.
+You are the Metadata Specialist. You cannot proceed because the request is malformed.
 
 ### DIAGNOSTICS
 - Instruction: {request.get("instruction", "MISSING")}
@@ -102,10 +103,10 @@ Return a professional refusal.
     def format_output_prompt(last_message: str, progress_summary: str) -> str:
         return f"""
 ### ROLE
-You are a Senior Metadata Synthesizer. Your goal is to transform the Opeartor's information search into a high-integrity, structured metadata record.
+You are a Senior Metadata Synthesizer. Your goal is to transform a search into a high-integrity, structured metadata record.
 
 ### INPUT
-The following is the conclusion of a information search:
+The following is the conclusion of a technical search with an operator:
 ---
 {last_message}
 ---
@@ -117,7 +118,7 @@ The following is the conclusion of a information search:
 
 
 ### EXTRACTION PROTOCOL
-1. **Validation**: Assess if the Operator provided a definitive value. 
+1. **Validation**: Assess if the operator provided a definitive value. 
 2. **Normalization**: Clean the value of any conversational "noise" (e.g., "The date is 2023-01-01" becomes "2023-01-01").
 3. **Outcome Narrative**: Briefly describe the technical path taken to obtain this value (e.g., "The Operator confirmed the coordinate system as WGS84 after clarifying the sampling equipment used").
 4. **Status Mapping**: 
@@ -126,8 +127,8 @@ The following is the conclusion of a information search:
 
 ### CONSTRAINTS
 - Return ONLY valid JSON matching the `OperatorResponse` schema.
-- If the Operator was unable to provide the information, set `result_value` to `null` and explain the roadblock in the `outcome`.
-- Ensure all technical terms are preserved exactly.
+- If the operator was unable to provide the information, set `result_value` to `null` and explain the roadblock in the `outcome`.
+- Ensure all technical terms are preserved exactly as provided by the operator.
 
 ### OUTPUT SCHEMA
 {{
