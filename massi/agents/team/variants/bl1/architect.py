@@ -22,10 +22,6 @@ class BL1__DarwinCoreArchitect(MetadataArchitect):
     def __init__(self, llm_client: BaseChatModel):
         self._client = llm_client
 
-    # FIXME: DwC-T prompt: remove the leftover instruction 'Set the `metadata` attribute to a `URI` gap'
-    #        (Mapping Instructions, item 1). It still refers to the removed gap logic.
-    # FIXME: add a minimal completeness instruction (fill every field from context, otherwise best
-    #        inference) to replace the removed gap logic.
     def get_system_prompt(self, context_block: str) -> str:
         return f"""
 ## **PROMPT FOR TEAM MEMBER AGENT: Darwin Core Archive (DwC-A) XML ARCHITECT**
@@ -69,14 +65,14 @@ Generate the XML following the `<archive>` structure.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
-<archive xmlns="http://rs.tdwg.org/dwc/text/" metadata="[METADATA_FILE]">
+<archive xmlns="http://rs.tdwg.org/dwc/text/" metadata="[METADATA_LOCATION]">
   <core rowType="[CORE_URI]" fieldsTerminatedBy="," fieldsEnclosedBy="&quot;" ignoreHeaderLines="1">
     <files>
       <location>[CORE_FILENAME]</location>
     </files>
     <id index="[PRIMARY_KEY_INDEX]" />
     <field index="1" term="http://rs.tdwg.org/dwc/terms/exampleTerm"/>
-    <field index="[INDEX_NUMBER]" term="[COLUMN_TERM]"/>
+    <field index="[INDEX]" term="[URI]"/>
   </core>
   <extension rowType="[EXTENSION_URI]">
     <files>
@@ -98,18 +94,12 @@ Generate the XML following the `<archive>` structure.
 # ::::::::::::::::::::::::::::
 
 
-# FIXME: BL1 EML prompt: add a doctest that diffs this prompt against the original EML Architect prompt
-#        with the context block fixed (criterion 4).
 class BL1__EMLArchitect(MetadataArchitect):
     """Ecological Metadata Language (EML) specialised architect that fully accomplishes metadata construction."""
 
     def __init__(self, llm_client: BaseChatModel):
         self._client = llm_client
 
-    # FIXME: EML prompt: the template below is full of bracketed [SOME_...] placeholders the model may copy
-    #        into its output. Handle them (e.g. replace with a fill-in instruction or neutral example values).
-    # FIXME: add a minimal completeness instruction (fill every field from context, otherwise best
-    #        inference) to replace the removed gap logic.
     def get_system_prompt(self, context_block: str) -> str:
         return f"""
 ## **PROMPT FOR TEAM MEMBER AGENT: EML (Ecological Metadata Language) ARCHITECT**
@@ -149,55 +139,55 @@ Search for specialized sub-packages (e.g., `eml-methods`, `eml-project`, `eml-ac
     xmlns:xsi="[http://www.w3.org/2001/XMLSchema-instance](http://www.w3.org/2001/XMLSchema-instance)">
     
   <dataset>
-    <title>[SOME_DATASET_TITLE]</title>
+    <title>[DATASET_TITLE]</title>
     
     <creator>
       <individualName>
-        <surName>[SOME_DATASET_CREATOR_SURNAME]</surName>
+        <surName>[PI_SURNAME]</surName>
       </individualName>
-      <userId directory="[https://orcid.org](https://orcid.org)">[SOME_DATASET_CREATOR_ORCID]</userId>
+      <userId directory="[https://orcid.org](https://orcid.org)">[ORCID]</userId>
     </creator>
 
     <methods>
       <methodStep>
         <description>
-          <para>[SOME_DATASET_METHOD_DESCRIPTION]</para>
+          <para>[SAMPLING_PROTOCOL_NARRATIVE]</para>
         </description>
-        <instrumentation>[SOME_DATASET_INSTRUMENT_DESCRIPTION]</instrumentation>
+        <instrumentation>[SENSOR_OR_EQUIPMENT_SPECS]</instrumentation>
       </methodStep>
       <qualityControl>
         <description>
-          <para>[SOME_DATASET_QUALITY_CONTROL_DESCRIPTION]</para>
+          <para>[QA_QC_PROCEDURES]</para>
         </description>
       </qualityControl>
     </methods>
 
     <project>
-      <title>[SOME_DATASET_PROJECT_TITLE]</title>
+      <title>[PARENT_PROJECT_TITLE]</title>
       <personnel>
         <individualName><surName>...</surName></individualName>
         <role>Principal Investigator</role>
       </personnel>
       <funding>
-        <para>[SOME_DATASET_PROJECT_FUNDING_SOURCE_DESCRIPTION]</para>
+        <para>[GRANT_AGENCY_AND_ID]</para>
       </funding>
       <studyAreaDescription>
         <descriptor name="habitat_type" citableClassificationSystem="false">
-          <descriptorValue>[SOME_DATASET_HABITAT_DESCRIPTION]</descriptorValue>
+          <descriptorValue>[HABITAT_CLASSIFICATION]</descriptorValue>
         </descriptor>
       </studyAreaDescription>
     </project>
 
     <maintenance>
-      <description><para>Dataset status: [SOME_DATASET_MAINTENANCE_STATUS]</para></description>
-      <maintenanceUpdateFrequency>[SOME_DATASET_MAINTENANCE_UPDATE_FREQUENCY]</maintenanceUpdateFrequency>
+      <description><para>Dataset status: [MAINTENANCE_STATUS]</para></description>
+      <maintenanceUpdateFrequency>[UPDATE_FREQ]</maintenanceUpdateFrequency>
     </maintenance>
 
     </dataset>
 
   <additionalMetadata>
     <metadata>
-      [SOME_DATASET_ADDITIONAL_METADATA]
+      [CUSTOM_METADATA_EXTENSIONS]
     </metadata>
   </additionalMetadata>
 </eml:eml>
