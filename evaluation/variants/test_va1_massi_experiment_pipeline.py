@@ -42,10 +42,10 @@ load_dotenv()
 # Additional Evaluation Variants
 # ------------------------------
 
-VARIANT = ExtraExecutionVariants.VA1_OPERATOR_INSTRUCTOR_NO_PROVIDER
+VARIANT = ExtraExecutionVariants.VA1_SINGLE_POPULATOR_NO_PROVIDER
 
-# Baseline BL1 setup
-# ------------------
+# VA1 Variant Setup
+# -----------------
 
 
 def build_core_dependencies(
@@ -60,15 +60,9 @@ def build_core_dependencies(
             "darwin_core": DarwinCorePlanner(core_llm),
             "eml": EMLPlanner(core_llm),
         },
-        "gap_derivation_instructor_map": {
-            ExtraExecutionVariants.VA1_OPERATOR_INSTRUCTOR_NO_PROVIDER: VA1_NoProviderInstructor(
-                core_llm
-            )
-        },
+        "gap_derivation_instructor_map": {VARIANT: VA1_NoProviderInstructor(core_llm)},
         "derivation_map": {
-            ExtraExecutionVariants.VA1_OPERATOR_INSTRUCTOR_NO_PROVIDER: VA1_NoProviderOperator(
-                core_llm, recursion_limit=25, turn_limit=5
-            )
+            VARIANT: VA1_NoProviderOperator(core_llm, recursion_limit=25, turn_limit=5)
         },
     }
 
