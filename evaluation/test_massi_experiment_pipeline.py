@@ -13,6 +13,7 @@ import pytest  # noqa: F401
 from dotenv import load_dotenv
 from langchain.chat_models import BaseChatModel
 from langchain.embeddings import Embeddings
+from lmnr import Laminar
 from tenacity import Retrying, stop_after_attempt, stop_after_delay
 
 from massi.agents.interfaces import Config, create_openai_llm, create_uva_llm
@@ -52,6 +53,7 @@ load_dotenv()
 
 
 class DEFAULTS:
+    lmnr_base_url = "http://0.0.0.0"
     recursion_limit = 30
     turn_limit = 5
     mask_probability = 0.5
@@ -227,6 +229,18 @@ def evaluation_time_id(key: str) -> str:
     return f"{evaluation_key(key)}-{time()}"
 
 
+@pytest.fixture()
+def laminar_observer():
+    load_dotenv()
+    Laminar.initialize(
+        base_url=os.getenv("LMNR_PROJECT_BASE_URL", DEFAULTS.lmnr_base_url),
+        project_api_key=os.environ["LMNR_PROJECT_API_KEY"],
+        http_port=int(os.environ["LMNR_PROJECT_HTTP_PORT"]),
+        grpc_port=int(os.environ["LMNR_PROJECT_GRPC_PORT"]),
+        metadata={"purpose": "experiment-run"},
+    )
+
+
 # Experiment Scenario Loading
 # ---------------------------
 
@@ -284,15 +298,15 @@ type Scenario = tuple[int, ScenarioXCase]
 
 
 def get_scenario_csv_path() -> Path:
-    return Path("./_evaluation/runtime/experiment_scenarios.csv")
+    return Path("./evaluation/runtime/experiment_scenarios.csv")
 
 
 def get_cases_csv_path() -> Path:
-    return Path("./_evaluation/runtime/gbif_cases.csv")
+    return Path("./evaluation/runtime/gbif_cases.csv")
 
 
 def get_scenario_x_case_log_csv_path() -> Path:
-    return Path("./_evaluation/runtime/experiment_cross_scenarios_cases.log.csv")
+    return Path("./evaluation/runtime/experiment_cross_scenarios_cases.log.csv")
 
 
 def make_scenario_tag(idx: Any, spec: ScenarioSpec) -> str:
@@ -428,7 +442,7 @@ class Test_Massi_GBIF_Scenarios_X_Cases(ScenarioBasedSuite):
         case_head_limit=1,
     )
 
-    def test_scenario(self, id, tag, scenario_x_case):
+    def test_scenario(self, id, tag, scenario_x_case, laminar_observer):
         # --- Execution Settings ---
         one_and_half_hour_in_seconds = 60 * 180
         # --- Arrange ---
@@ -497,7 +511,19 @@ class Test_Massi_GBIF_Scenarios_X_Cases(ScenarioBasedSuite):
         # --- Act ---
         logger.info(f"{id=} | {tag=}")
         thread_config = {"configurable": {"thread_id": str(random.randint(1, 100))}}
-        with timeit() as timer:
+        with (
+            Laminar.start_as_current_span(
+                session_id=test_record["scenario_x_case_tag"],
+                name=test_record["short_scenario_x_case_tag"],
+                metadata={
+                    "evaluation_id": evaluation_time_id(f"run-{__name__}"),
+                    "run_id": id,
+                    "tag": tag,
+                    "experiment_tag": test_record["short_scenario_x_case_tag"],
+                },
+            ) as _span,
+            timeit() as timer,
+        ):
             try:
                 for attempt in Retrying(
                     stop=(
@@ -520,6 +546,7 @@ class Test_Massi_GBIF_Scenarios_X_Cases(ScenarioBasedSuite):
                     },
                     False,
                 )
+            Laminar.set_span_output(outcome)
         execution_time = timer()
         logger.info(f"{outcome=}")
 
