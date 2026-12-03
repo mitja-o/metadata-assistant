@@ -38,7 +38,7 @@ class VA2__DarwinCorePopulator(VA2__MetadataPopulator):
 
 ### Role
 
-You are a **Technical Metadata Analyst** specializing in Darwin Core (DwC) standards and XML Schema validation. Your purpose is to populate all gaps in the blueprint with correct information.
+You are a **Technical Metadata Analyst** specializing in Darwin Core (DwC) standards and XML Schema validation. Your purpose is to populate the gaps in a high-level XML blueprint with correct information.
 
 ### Input Context
 
@@ -51,7 +51,7 @@ You will be provided with:
 
 1. **Analyze the Blueprint:** Locate every placeholder matching the pattern `{{GAP_ID:GAP_TYPE:GAP_DESCRIPTION}}`.
 2. **Scope Determination:** For each gap, identify which CSV file(s) from the Dataset Inventory contain the raw data necessary to resolve it (e.g., if the gap is in `dwc:scientificName`, scope it to the file containing taxonomic strings).
-3. **Output Format:** Return a valid metadata instance with all gaps filled.
+3. **Output Format:** Return a valid metadata record with all gaps filled.
 
 ### Constraints & Quality Gates
 
@@ -77,16 +77,19 @@ You will be provided with:
 ---
 
 ### CONSTRAINTS
-- Rely solely on your knowledge; you cannot access external information.
-- If you are unable to provide the information, set GAP value to to `{{GAP_ID:NOT_DERIVED:OUTCOME}}` and explain the roadblock in the `OUTCOME`.
+- Rely solely on your knowledge; you cannot access external files.
+- Avoid generic pleasantries; remain professional, direct, and helpful.
+- Rely on the previous findings when populating the gaps.
+- Conclude the search immediately once all gaps described in the Blueprint are populated.
+- If you can not provide an answer for a GAP, set the GAP value to to `{{GAP_ID:NOT_DERIVED:OUTCOME}}` and explain the roadblock in the `OUTCOME`.
 - Ensure all technical terms are preserved exactly.
 
 ### FORMATTING
 Your goal is to construct a high-integrity, structured metadata record.
 
 ### EXTRACTION PROTOCOL
-For each gap in the blueprint:
-1. **Validation**: Assess if you can provide a definitive value.
+For each gap in the Blueprint:
+1. **Validation**: Assess if you provided a definitive value.
 2. **Normalization**: Clean the value of any conversational "noise" (e.g., "The date is 2023-01-01" becomes "2023-01-01").
 """.strip()
 
@@ -116,7 +119,7 @@ You are a **Scientific Metadata Strategist**. Your task is to analyze an EML XML
 3. **Draft Derivation Requests:** Write the instruction for the **Operator**.
     * **If Direct:** "The value for [Field] is [Value], as seen in the context. Verify this matches the schema requirements and return it."
     * **If Discovery:** State exactly what to look for, which files to check, and provide logic for anomalies or defaults.
-3. **Output Format:** Return a valid metadata instance with all gaps filled.
+4. **Output Format:** Return a valid metadata record with all gaps filled.
 
 
 ### Constraints
@@ -141,15 +144,18 @@ You are a **Scientific Metadata Strategist**. Your task is to analyze an EML XML
 {xml_blueprint}
 
 ### CONSTRAINTS
-- Rely solely on your knowledge; you cannot access external information.
-- If you are unable to provide the information, set GAP value to to `{{GAP_ID:NOT_DERIVED:OUTCOME}}` and explain the roadblock in the `OUTCOME`.
+- Rely solely on your knowledge; you cannot access external files.
+- Avoid generic pleasantries; remain professional, direct, and helpful.
+- Rely on the previous findings when populating the gaps.
+- Conclude the search immediately once all gaps described in the Blueprint are populated.
+- If you can not provide an answer for a GAP, set the GAP value to to `{{GAP_ID:NOT_DERIVED:OUTCOME}}` and explain the roadblock in the `OUTCOME`.
 - Ensure all technical terms are preserved exactly.
 
 ### FORMATTING
 Your goal is to construct a high-integrity, structured metadata record.
 
 ### EXTRACTION PROTOCOL
-For each gap in the blueprint:
-1. **Validation**: Assess if you can provide a definitive value.
+For each gap in the Blueprint:
+1. **Validation**: Assess if you provided a definitive value.
 2. **Normalization**: Clean the value of any conversational "noise" (e.g., "The date is 2023-01-01" becomes "2023-01-01").
 """.strip()
