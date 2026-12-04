@@ -15,6 +15,7 @@ from evaluation.variants.shared import (
     VARIANT_DEFAULTS,
     ScenarioBasedSuite,
     ScenarioXCase,
+    SupportedMetadataSchemaAbbreviations,
     build_log_entry,
     build_subgraph_dependencies,
     get_scenario_x_case_log_csv_path,
@@ -23,11 +24,7 @@ from evaluation.variants.shared import (
     pytest_generate_tests,
     timeit,
 )
-from massi.agents.team._dto import (
-    ExtraExecutionVariants,
-    MetadataGoal,
-    SupportedMetadataSchemaAbbreviations,
-)
+from massi.agents.team._dto import ExtraExecutionVariants, MetadataGoal
 from massi.agents.team.architect import DarwinCoreArchitect, EMLArchitect
 from massi.agents.team.variants.va2.populator import (
     VA2__DarwinCorePopulator,
@@ -109,10 +106,10 @@ class Test_Massi_GBIF_Scenarios_X_Cases(ScenarioBasedSuite):
     scenarios_x_cases = load_scenarios_x_cases(
         {
             "variant": VARIANT,
-            # "provider": "openai-platform",
+            "provider": "openai-platform",
         },
         # FIXME: remove case_head_limit=1 for the real run (all 179 cases).
-        case_head_limit=1,
+        case_head_limit=3,
     )
 
     def test_scenario(self, id, tag, scenario_x_case, laminar_observer):
