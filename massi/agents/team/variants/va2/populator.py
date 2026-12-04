@@ -116,9 +116,7 @@ You are a **Scientific Metadata Strategist**. Your task is to analyze an EML XML
 
 1. **Identify Gaps:** Locate all `{{{{GAP_ID:GAP_TYPE:GAP_DESCRIPTION}}}}` patterns.
 2. **Strategy Selection (Optimization Clause):** * **Direct Resolution:** If the answer is explicitly stated in the "Dataset file overview" or "CSV Overview" provided below (e.g., the title is in the file path or the creator is named in the summary), provide that value directly.
-3. **Draft Derivation Requests:** Write the instruction for the **Operator**.
-    * **If Direct:** "The value for [Field] is [Value], as seen in the context. Verify this matches the schema requirements and return it."
-    * **If Discovery:** State exactly what to look for, which files to check, and provide logic for anomalies or defaults.
+3. **If Direct:** "The value for [Field] is [Value], as seen in the context. Verify this matches the schema requirements and return it.
 4. **Output Format:** Return a valid metadata record with all gaps filled.
 
 
