@@ -104,10 +104,11 @@ class Test_Massi_GBIF_Scenarios_X_Cases(ScenarioBasedSuite):
             "variant": VARIANT,
             "provider": "openai-platform",
         },
-        # FIXME: remove case_head_limit=1 for the real run (all 179 cases).
-        case_head_limit=3,
+        # FIXME: remove case_head_limit=<num> for the real run (all 179 cases).
+        case_head_limit=200,
     )
 
+    @pytest.mark.skip(reason="Do not run yet, mind the costs and time.")
     def test_scenario(self, id, tag, scenario_x_case, laminar_observer):
         # --- Arrange ---
         test_record = ScenarioXCase(**scenario_x_case)
