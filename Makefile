@@ -86,6 +86,9 @@ evaluate-variants evaluate-vvv:  pyproject.toml evaluation evaluation/runtime/gb
 # Experiment Analyses
 # -------------------
 
+# Core experiments
+# ~~~~~~~~~~~~~~~~
+
 # copy the experiment outputs for analysis
 analysis/experiment_cross_scenarios_cases.log.csv: evaluation/runtime/experiment_cross_scenarios_cases.log.csv
 	cp evaluation/runtime/experiment_cross_scenarios_cases.log.csv analysis/experiment_cross_scenarios_cases.log.csv
@@ -93,6 +96,65 @@ analysis/experiment_cross_scenarios_cases.log.csv: evaluation/runtime/experiment
 prep-analysis: analysis/experiment_cross_scenarios_cases.log.csv
 	@echo "⚗️ Experiment results are ready for analysis"
 	ls -l analysis/experiment_cross_scenarios_cases.log.csv
+
+compute-metrics: prep-analysis
+	@echo "📏 Computing the evaluation metrics"
+	uv run --reinstall-package massi --group dev --group sandbox --group analysis \
+		python3 -m analysis.compute_experiment_metrics \
+		--log_csv=analysis/experiment_cross_scenarios_cases.log.csv \
+		--base_data_dir=_data/gbif_data_archive/ \
+		--output_csv=analysis/_metrics/experiment_cross_scenarios_cases.metrics.csv \
+		--full_display
+
+# Additional experiments
+# ~~~~~~~~~~~~~~~~~~~~~~
+
+analysis/bl1/experiment_cross_scenarios_cases.log.csv analysis-bl1-log: evaluation/runtime/bl1/experiment_cross_scenarios_cases.log.csv
+	mkdir -p analysis/bl1/
+	cp evaluation/runtime/bl1/experiment_cross_scenarios_cases.log.csv analysis/bl1/experiment_cross_scenarios_cases.log.csv
+
+analysis/va1/experiment_cross_scenarios_cases.log.csv analysis-va1-log: evaluation/runtime/va1/experiment_cross_scenarios_cases.log.csv
+	mkdir -p analysis/va1/
+	cp evaluation/runtime/va1/experiment_cross_scenarios_cases.log.csv analysis/va1/experiment_cross_scenarios_cases.log.csv
+
+analysis/va2/experiment_cross_scenarios_cases.log.csv analysis-va2-log: evaluation/runtime/va2/experiment_cross_scenarios_cases.log.csv
+	mkdir -p analysis/va2/
+	cp evaluation/runtime/va2/experiment_cross_scenarios_cases.log.csv analysis/va2/experiment_cross_scenarios_cases.log.csv
+
+prep-analysis-variants: analysis-bl1-log analysis-va1-log analysis-va2-log 
+	@echo "⚗️ Additional experiment results are ready for analysis"
+	ls -l analysis/bl1/experiment_cross_scenarios_cases.log.csv
+	ls -l analysis/va1/experiment_cross_scenarios_cases.log.csv
+	ls -l analysis/va2/experiment_cross_scenarios_cases.log.csv
+
+compute-metrics-bl1: analysis-bl1-log
+	@echo "📏 Computing the evaluation metrics"
+	uv run --reinstall-package massi --group dev --group sandbox --group analysis \
+		python3 -m analysis.compute_experiment_metrics \
+		--log_csv=analysis/bl1/experiment_cross_scenarios_cases.log.csv \
+		--base_data_dir=_data/gbif_data_archive/ \
+		--output_csv=analysis/bl1/_metrics/experiment_cross_scenarios_cases.metrics.csv \
+		--full_display
+
+compute-metrics-va1: analysis-va1-log
+	@echo "📏 Computing the evaluation metrics"
+	uv run --reinstall-package massi --group dev --group sandbox --group analysis \
+		python3 -m analysis.compute_experiment_metrics \
+		--log_csv=analysis/va1/experiment_cross_scenarios_cases.log.csv \
+		--base_data_dir=_data/gbif_data_archive/ \
+		--output_csv=analysis/va1/_metrics/experiment_cross_scenarios_cases.metrics.csv \
+		--full_display
+
+compute-metrics-va2: analysis-va2-log
+	@echo "📏 Computing the evaluation metrics"
+	uv run --reinstall-package massi --group dev --group sandbox --group analysis \
+		python3 -m analysis.compute_experiment_metrics \
+		--log_csv=analysis/va2/experiment_cross_scenarios_cases.log.csv \
+		--base_data_dir=_data/gbif_data_archive/ \
+		--output_csv=analysis/va2/_metrics/experiment_cross_scenarios_cases.metrics.csv \
+		--full_display
+
+compute-metrics-variants compute-metrics-vvv: compute-metrics-bl1 compute-metrics-va1 compute-metrics-va2
 
 # Developer hints
 # ===============

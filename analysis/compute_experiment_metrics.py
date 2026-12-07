@@ -844,6 +844,11 @@ def report():
 # ---
 
 
+def ensure_out_directories(out_files: list[Path]):
+    for file in out_files:
+        file.parent.mkdir(exist_ok=True, parents=True)
+
+
 @click.command()
 @click.option(
     "--log_csv",
@@ -888,6 +893,7 @@ def main(log_csv, output_csv, base_data_dir, comparisons_csv, verbose, full_disp
     comparisons_csv = comparisons_csv or str(
         Path(output_csv).with_suffix(".node_comparisons.csv")
     )
+    ensure_out_directories([Path(output_csv), Path(comparisons_csv)])
     logger.info(
         "Computing experiment metrics: log=%s, output=%s, base data dir=%s",
         log_csv,
