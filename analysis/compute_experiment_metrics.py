@@ -18,12 +18,12 @@ Run:
         --log_csv=<run log> --output_csv=<metrics csv> --base_data_dir=<ground-truth root>
 """
 
-from collections.abc import Callable
 import json
 import logging
 import re
+from collections.abc import Callable
 from contextlib import nullcontext
-from functools import lru_cache, reduce, wraps, cache
+from functools import cache, reduce, wraps
 from pathlib import Path
 from typing import TypedDict
 
@@ -260,7 +260,7 @@ def json_udf(fail: Callable[[str], dict]):
         def udf(*args):
             try:
                 return json.dumps(f(*args))
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 logger.debug("%s failed: %r", f.__name__, e)
                 return json.dumps(fail(str(e)))
 
