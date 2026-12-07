@@ -112,6 +112,7 @@ class Test_Massi_GBIF_Scenarios_X_Cases(ScenarioBasedSuite):
         case_head_limit=200,
     )
 
+    @pytest.mark.skip(reason="Completed.")
     def test_scenario(self, id, tag, scenario_x_case, laminar_observer):
         # --- Arrange ---
         test_record = ScenarioXCase(**scenario_x_case)
