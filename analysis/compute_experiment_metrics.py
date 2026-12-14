@@ -3,15 +3,23 @@ Dependent variables and supporting insights of the experiment, computed from the
 
 Mirrors `experiment_results_collected.ipynb` from "Step 2: + Supporting Insights" onward,
 restricted to the code that feeds:
-    Dependent:  Nr Parseable, COR, SIMstr, SIMsemT, SIMsemA
+    Dependent:  Nr Parseable, COR, SIMstr, SIMsemT, SIMsemA, STCS (gt, cons, harmonic)
     Supporting: success, size, size+a, depth, out, JIPn, JIPp, APTEDsim, APTEDbr
 
 Left out on purpose: sample / IV / treatment descriptives (Step 1), the AIB metric and plan
 insights (Step 7), per-attribute-key and hierarchy diagnostics, statistical tests, plots.
 
 Result tables stay in the DuckDB connection `conn`:
-    cases, tree_nodes, validation, apted, sem_pairs_*, sem_*, case_metrics, node_comparisons
-`case_metrics` joined to the input columns is exported to --output_csv, `node_comparisons` to --comparisons_csv.
+    cases, tree_nodes, validation, apted, co_present, sem_pairs_*, sem_*, stcs_runs, stcs_chunks, stcs, case_metrics,
+    node_comparisons
+`case_metrics` joined to the input columns is exported to --output_csv, `node_comparisons` to --comparisons_csv and
+`stcs_chunks` (one row per chunk and direction) to --stcs_csv.
+
+STCS, the semantic tree content similarity (see "Operations: STCS"), compares the content of the two trees as a whole.
+One tree is cut into chunks (subtrees), the other is read at the same root paths, and the flattened values of the two
+are compared. This is done in both directions: the chunks of the ground truth read in the constructed tree (`stcs_gt`)
+and the chunks of the constructed tree read in the ground truth (`stcs_cons`), and their harmonic mean (`stcs_harmonic`). Unlike SIMsemT and SIMsemA it does not need the same node index, and a chunk whose path does not exist in
+the other tree scores 0.
 
 Run:
     python3 -m analysis.compute_experiment_metrics \\
@@ -25,7 +33,7 @@ from collections.abc import Callable
 from contextlib import nullcontext
 from functools import cache, reduce, wraps
 from pathlib import Path
-from typing import TypedDict
+from typing import NamedTuple, TypedDict
 
 import apted
 import click
@@ -50,8 +58,9 @@ FULL_DISPLAY_OPTIONS = {"display.max_columns": None, "display.max_colwidth": Non
 # The three file locations (log, output, ground-truth root) are not constants: they are CLI options of `main`.
 EMBEDDING_MODEL = "all-MiniLM-L6-v2"
 
+EXPERIMENT_IDENTIFIER_COLUMNS = ["scenario_x_case_tag", "short_scenario_x_case_tag"]
 # experiment log columns the metrics need; everything else in the log is not loaded (original log column order)
-RETAINED_LOG_COLUMNS = [
+EXPERIMENT_COMPUTE_LOG_COLUMNS = [
     "schema",
     "strategy",
     "ground_truth_metadata_eml",
@@ -60,6 +69,7 @@ RETAINED_LOG_COLUMNS = [
     "success",
     "outcome_json",
 ]
+RETAINED_LOG_COLUMNS = [*EXPERIMENT_IDENTIFIER_COLUMNS, *EXPERIMENT_COMPUTE_LOG_COLUMNS]
 
 # metadata schema -> log column holding its ground-truth path, and the XSD that COR validates against
 TREATMENT_LABELS = {
@@ -91,6 +101,12 @@ SIM_IDENTICAL, SIM_NOT_DERIVED = (1, -1)
 FEATURE_TEXT, FEATURE_ATTRIBUTES = ("text", "attributes")
 # node feature -> metric column
 SEM_METRICS = {FEATURE_TEXT: "sim_sem_t", FEATURE_ATTRIBUTES: "sim_sem_a"}
+
+# STCS: flattened chunk content, and the window of the encoder
+STCS_GT, STCS_CON = ("gt", "cons")  # direction = the chunked (source) tree: GT chunks read in CON, CON chunks read in GT
+STCS_PATH_SEPARATOR = "/"  # steps of a chunk root path: tag names without namespace and index
+STCS_VALUE_SEPARATOR = " "  # flattened content: the values of a chunk, in document order
+ENCODER_SPECIAL_TOKENS = 2  # [CLS] and [SEP]: the encoder window holds `max_seq_length` minus these
 
 # SQL fragments derived from the config above (keeps the queries free of repeated literals)
 TREATMENT_SQL = reduce(
@@ -461,6 +477,153 @@ def compute_cos_similarity(v1: str, v2: str) -> float | None:
 register(compute_cos_similarity, VARCHAR, VARCHAR, ret=DOUBLE)
 
 
+# Operations: STCS (semantic tree content similarity)
+# ---------------------------------------------------
+
+# A path is the sequence of tag names from the root, without namespaces and indices. The directional score
+# S(source -> target) is the mean, over the chunks of the source tree, of the similarity of the chunk to the content
+# found in the target tree at the same path. It is computed twice, with the roles swapped:
+#   stcs_gt       = S(GT -> CON): the chunks of the ground truth, read in the constructed tree;
+#   stcs_cons     = S(CON -> GT): the chunks of the constructed tree, read in the ground truth;
+#   stcs_harmonic = their harmonic mean (NULL if either is NULL, 0 if either is 0).
+# These are means of similarities, not counts of matched items: they are not precision, recall or F1.
+# The source tree is cut into chunks, from the root down:
+#   1. a leaf is a chunk;
+#   2. a node whose children are all of one tag, at least two (siblings), is a chunk, rooted at the node;
+#   3. a node whose children are all leaves is a chunk, rooted at the node;
+#   4. otherwise the node is split: a group of two or more same-tag children is one chunk, rooted at the group's
+#      path (all creators together), and every other child is cut by the same rule.
+# Decision (rule 4): a group is cut out, not the whole parent. In EML `dataset` holds the creators next to the
+# title and the abstract: cutting at the parent would make the whole dataset one chunk.
+# A chunk root path is unique within the tree, and nothing below a chunk root is cut again.
+# The target tree is not cut. For a chunk with root path p it contributes every node on p (the siblings of a
+# group, in document order), each with everything below it. No node on p: no match, the chunk scores 0, and the
+# target columns of the chunk table are NULL (a left join). There is no fallback to an ancestor: a node
+# cannot exist below an ancestor that does not exist, and an ancestor holds other content.
+# Flattening: the text and attribute values of the chunk's nodes in document order, separated by a space. Each
+# chunk starts with its preamble: the values of the nodes above its root (from the root down). Decision: container
+# values (such as the attributes of the root) belong to no chunk otherwise. Limitation: the preamble is repeated in
+# every chunk below its node. It weighs once per chunk, and it makes short chunks more alike.
+# Decision (placeholders): `not-derived-` values are ordinary content, in both directions, as in SIMsemT / SIMsemA.
+# An abstention is therefore compared as text, not skipped. A chunk without any value of its own (preamble not
+# counted) is skipped as a source. A matched target without any value of its own scores 0 and its flattened content
+# is NULL: else it would be credited for its preamble.
+# Chunk similarity is 1 - acos(cos) / pi with the cosine of `compute_cos_similarity`, as in SIMsemT / SIMsemA.
+# The encoder reads `max_seq_length` tokens only: a longer flattened content is cut. `src_tokens`, `tgt_tokens` and
+# `truncated` of the chunk table say where that happened.
+# Limitations: chunk boundaries come from the source tree, so the two directions need not agree. `stcs_cons` measures
+# agreement with the GT, not correctness: a correct field that the GT lacks scores 0.
+
+
+class Chunk(NamedTuple):
+    path: tuple[str, ...]
+    elements: tuple  # one node, or the siblings of a group
+
+
+def local_name(tag) -> str:
+    return etree.QName(tag).localname
+
+
+def element_children(element) -> list:
+    return [child for child in element if isinstance(child.tag, str)]  # comments and instructions have no tag name
+
+
+def own_values(element) -> list[str]:
+    """Text and attribute values of the node itself, whitespace-trimmed, empty ones left out"""
+    values = [element.text or "", *element.attrib.values()]
+    return [stripped for v in values if (stripped := v.strip())]
+
+
+def subtree_values(elements) -> list[str]:
+    """Values of the given nodes and everything below them, in document order"""
+    return [v for element in elements for node in element.iter() if isinstance(node.tag, str) for v in own_values(node)]
+
+
+def ancestors_of(elements) -> list:
+    """The distinct nodes above the given ones, root first"""
+    seen = {}
+    for element in elements:
+        seen.update({node: None for node in reversed(list(element.iterancestors()))})
+    return list(seen)
+
+
+def chunk_tree(element, path: tuple[str, ...] | None = None) -> list[Chunk]:
+    """Cuts the tree below `element` into chunks, in document order"""
+    path = path or (local_name(element.tag),)
+    children = element_children(element)
+    tags = [local_name(child.tag) for child in children]
+    is_sibling_group = len(children) > 1 and len(set(tags)) == 1
+    if not children or is_sibling_group or not any(map(element_children, children)):
+        return [Chunk(path, (element,))]
+    parts = []
+    for tag in dict.fromkeys(tags):  # first appearance order
+        members = tuple(child for child, t in zip(children, tags) if t == tag)
+        parts += [Chunk((*path, tag), members)] if len(members) > 1 else chunk_tree(members[0], (*path, tag))
+    return parts
+
+
+def nodes_at(root, path: tuple[str, ...]) -> list:
+    """Every node of the tree on the path, in document order"""
+    nodes = [root] if local_name(root.tag) == path[0] else []
+    for tag in path[1:]:
+        nodes = [child for node in nodes for child in element_children(node) if local_name(child.tag) == tag]
+    return nodes
+
+
+def elements_xml(elements) -> str:
+    """The nodes as XML, one after the other (a group of siblings is therefore not a single document)"""
+    return "".join(etree.tostring(element, encoding="unicode", with_tail=False) for element in elements)
+
+
+@cache
+def token_count(text: str) -> int:
+    return len(embedding_model().tokenizer(text, add_special_tokens=False)["input_ids"])
+
+
+def flatten(values: list[str]) -> str | None:
+    return STCS_VALUE_SEPARATOR.join(values) or None
+
+
+def chunk_comparison_rows(source_root, target_root) -> list[dict]:
+    """One row per chunk of the source tree with the content of the target tree at its path. The target columns are
+    None for a chunk without a node on the path."""
+    rows = []
+    for chunk in chunk_tree(source_root):
+        content = subtree_values(chunk.elements)
+        if not content:
+            continue  # nothing to compare: a node without any value below it
+        preamble = [v for node in ancestors_of(chunk.elements[:1]) for v in own_values(node)]
+        src_flat = flatten([*preamble, *content])
+        matched = nodes_at(target_root, chunk.path)
+        tgt_content = subtree_values(matched)
+        tgt_preamble = [v for node in ancestors_of(matched) for v in own_values(node)]
+        tgt_flat = flatten([*tgt_preamble, *tgt_content]) if tgt_content else None
+        rows.append({
+            "src_root_path": STCS_PATH_SEPARATOR.join(chunk.path),
+            "src_subtree": elements_xml(chunk.elements),
+            "src_preamble": flatten(preamble),
+            "src_flat": src_flat,
+            "src_tokens": token_count(src_flat),
+            "tgt_n_nodes": len(matched) or None,
+            "tgt_subtree": elements_xml(matched) if matched else None,
+            "tgt_preamble": flatten(tgt_preamble) if matched else None,
+            "tgt_flat": tgt_flat,
+            "tgt_tokens": token_count(tgt_flat) if tgt_flat else None,
+        })
+    return rows
+
+
+@json_udf(lambda error: {"error": error, "rows": []})
+def stcs_comparison_json(outcome_json: str, ground_truth_tree_path: str):
+    gt_root, cons_root = get_root(parse_xml_file(ground_truth_tree_path)), get_root(outcome_tree(outcome_json))
+    directions = ((STCS_GT, gt_root, cons_root), (STCS_CON, cons_root, gt_root))
+    rows = [{"direction": d, **row} for d, source, target in directions for row in chunk_comparison_rows(source, target)]
+    return {"error": None, "rows": rows}
+
+
+register(stcs_comparison_json, VARCHAR, VARCHAR)
+
+
 # Steps
 # -----
 
@@ -573,8 +736,7 @@ def create_tree_nodes():
 def create_validation():
     """Step 3: COR = 1 - |errors| / size+a"""
     logger.info("Step 3: validating the generated XML against the schemas (COR)")
-    # NOTE: as in the notebook, schema-valid documents are dropped (`NOT is_valid_xml`),
-    # so COR summarises schema-INVALID documents only. Remove that predicate to include them (COR = 1).
+    # NOTE: compute COR for all instances
     conn.sql("""
     CREATE OR REPLACE TABLE validation AS
     WITH validated AS (
@@ -589,7 +751,6 @@ def create_validation():
         1 - validation_error_count / tree_size_with_attrs AS cor
     FROM validated
     WHERE validation_completed_ok
-        AND NOT validation_is_valid_xml
     """)
     debug_query(
         "validation: kept %d of %d cases, dropped %d (schema-valid, unparsed or validation failed)",
@@ -635,6 +796,38 @@ def create_apted():
     )
 
 
+def create_co_present_nodes():
+    """Step 4.5: number of co-present nodes per parsed case"""
+    logger.info("Step 4.5: counting the co-present nodes (same path in both trees)")
+    # Decision: every parsed case gets a row, with 0 when no path is shared. SIMsemT and SIMsemA are means over
+    # co-present nodes, so they are undefined (NULL) at 0. This count makes that case visible and explainable:
+    # a constructed tree whose element names sit in another XML namespace shares only the root path with the
+    # ground truth, so it has nr_co_present_nodes = 1 and no text pairs at all.
+    conn.sql(f"""
+    CREATE OR REPLACE TABLE co_present AS
+    SELECT c.case_id, c.mschema, c.treatment_repl, COUNT(g.case_id) AS nr_co_present_nodes
+    FROM cases AS c
+        LEFT JOIN (
+            SELECT a.case_id, a.mschema, a.treatment_repl
+            FROM tree_nodes AS a
+                JOIN tree_nodes AS b
+                    ON  a.node_path = b.node_path
+                    AND a.case_id = b.case_id
+                    AND a.mschema = b.mschema
+                    AND a.treatment_repl = b.treatment_repl
+            WHERE a.side = '{SIDE_CONS}' AND b.side = '{SIDE_GT}'
+        ) AS g USING (case_id, mschema, treatment_repl)
+    WHERE c.parsed
+    GROUP BY ALL
+    """)
+    debug_query(
+        "co_present: %d parsed cases, %d with at most the root in common",
+        """
+        SELECT COUNT(*), COUNT(*) FILTER (WHERE nr_co_present_nodes <= 1) FROM co_present
+    """,
+    )
+
+
 def create_semantic_similarities():
     """Steps 5 and 6: SIMsemT (text) and SIMsemA (attributes)"""
     # Decision: the notebook's eight copy-pasted tables (2 schemas x 2 treatments x text / attributes)
@@ -659,22 +852,94 @@ def create_semantic_similarities():
         """)
         # SVS = 1 - mean angular distance over the pairs. The DECIMAL cast (3 decimals) is kept from the
         # notebook: it rounds float noise such as 1.0000001 that would make acos() raise.
+        # Decision: built from the parsed cases, LEFT JOINed to the pairs, so a case without pairs keeps its row
+        # with nr_pairs_{feat} = 0. Its metric stays NULL (NULLIF avoids a division by zero): a mean over no
+        # pairs is undefined, and 0 or 1 would claim a similarity that nothing was measured for.
         conn.sql(f"""
         CREATE OR REPLACE TABLE sem_{feat} AS
         SELECT case_id, mschema, treatment_repl,
-            1 - SUM(acos(cos_sim::DECIMAL)) / (pi() * COUNT(1)) AS {metric}
-        FROM sem_pairs_{feat}
+            COUNT(p.case_id) AS nr_pairs_{feat},
+            1 - SUM(acos(p.cos_sim::DECIMAL)) / (pi() * NULLIF(COUNT(p.case_id), 0)) AS {metric}
+        FROM cases AS c
+            LEFT JOIN sem_pairs_{feat} AS p USING (case_id, mschema, treatment_repl)
+        WHERE c.parsed
         GROUP BY ALL
         """)
         debug_query(
-            f"sem_pairs_{feat}: %d node pairs, %d without similarity; sem_{feat}: %d cases scored",
+            f"sem_pairs_{feat}: %d node pairs, %d without similarity; sem_{feat}: %d parsed cases, %d without pairs",
             f"""
             SELECT (SELECT COUNT(*) FROM sem_pairs_{feat}),
                 (SELECT COUNT(*) FROM sem_pairs_{feat} WHERE cos_sim IS NULL),
-                (SELECT COUNT(*) FROM sem_{feat})
+                (SELECT COUNT(*) FROM sem_{feat}),
+                (SELECT COUNT(*) FROM sem_{feat} WHERE nr_pairs_{feat} = 0)
         """,
         )
     logger.debug("embedding cache: %s", embed.cache_info())
+
+
+def create_stcs():
+    """Step 6.5: STCS, the semantic tree content similarity (see "Operations: STCS")"""
+    logger.info("Step 6.5: semantic tree content similarity (STCS): chunking, matching and comparing the chunks")
+    # Chunks and matches come from one UDF per parsed case; the similarity is computed in SQL like SIMsemT / SIMsemA.
+    conn.sql("""
+    CREATE OR REPLACE TABLE stcs_runs AS
+    SELECT case_id, mschema, treatment_repl, stcs_comparison_json(outcome_json, gt_path) AS result
+    FROM cases
+    WHERE parsed
+    """)
+    window = embedding_model().max_seq_length - ENCODER_SPECIAL_TOKENS
+    # Decision: the left join of the specification: a chunk without a node at its path in the other tree keeps its
+    # row, with NULL for everything of the target side and a chunk similarity of 0.
+    # The DECIMAL cast is the one of SIMsemT / SIMsemA (it rounds float noise such as 1.0000001 before acos()).
+    conn.sql(f"""
+    CREATE OR REPLACE TABLE stcs_chunks AS
+    SELECT r.case_id, r.mschema, r.treatment_repl,
+        json_extract_string(n.value, '$.direction') AS direction,
+        json_extract_string(n.value, '$.src_root_path') AS src_root_path,
+        json_extract_string(n.value, '$.src_subtree') AS src_subtree,
+        json_extract_string(n.value, '$.src_preamble') AS src_preamble,
+        json_extract_string(n.value, '$.src_flat') AS src_flat,
+        json_extract(n.value, '$.tgt_n_nodes')::INT AS tgt_n_nodes,
+        json_extract_string(n.value, '$.tgt_subtree') AS tgt_subtree,
+        json_extract_string(n.value, '$.tgt_preamble') AS tgt_preamble,
+        json_extract_string(n.value, '$.tgt_flat') AS tgt_flat,
+        json_extract(n.value, '$.src_tokens')::INT AS src_tokens,
+        json_extract(n.value, '$.tgt_tokens')::INT AS tgt_tokens,
+        coalesce(src_tokens > {window}, FALSE) OR coalesce(tgt_tokens > {window}, FALSE) AS truncated,
+        compute_cos_similarity(src_flat, tgt_flat) AS cos_sim,
+        coalesce(1 - acos(cos_sim::DECIMAL) / pi(), 0) AS chunk_sim
+    FROM stcs_runs AS r, json_each(json_extract(r.result, '$.rows')) AS n
+    """)
+    # one row per parsed case, also without chunks: a mean over nothing is NULL. F is the harmonic mean of the two.
+    conn.sql(f"""
+    CREATE OR REPLACE TABLE stcs AS
+    SELECT *,
+        CASE WHEN stcs_gt IS NULL OR stcs_cons IS NULL THEN NULL
+            WHEN stcs_gt + stcs_cons = 0 THEN 0
+            ELSE 2 * stcs_gt * stcs_cons / (stcs_gt + stcs_cons) END AS stcs_harmonic
+    FROM (
+        SELECT c.case_id, c.mschema, c.treatment_repl,
+            COUNT(s.case_id) FILTER (WHERE s.direction = '{STCS_GT}') AS nr_chunks_gt,
+            COUNT(s.tgt_n_nodes) FILTER (WHERE s.direction = '{STCS_GT}') AS nr_chunks_gt_matched,
+            COUNT(s.case_id) FILTER (WHERE s.direction = '{STCS_CON}') AS nr_chunks_con,
+            COUNT(s.tgt_n_nodes) FILTER (WHERE s.direction = '{STCS_CON}') AS nr_chunks_con_matched,
+            AVG(s.chunk_sim) FILTER (WHERE s.direction = '{STCS_GT}') AS stcs_gt,
+            AVG(s.chunk_sim) FILTER (WHERE s.direction = '{STCS_CON}') AS stcs_cons
+        FROM cases AS c
+            LEFT JOIN stcs_chunks AS s USING (case_id, mschema, treatment_repl)
+        WHERE c.parsed
+        GROUP BY ALL
+    )
+    """)
+    debug_query(
+        "stcs_runs: %d cases, %d failed (no chunks); stcs_chunks: %d chunks, %d matched, %d truncated",
+        """
+        SELECT (SELECT COUNT(*) FROM stcs_runs),
+            (SELECT COUNT(*) FROM stcs_runs WHERE json_extract_string(result, '$.error') IS NOT NULL),
+            (SELECT COUNT(*) FROM stcs_chunks), (SELECT COUNT(*) FROM stcs_chunks WHERE tgt_n_nodes IS NOT NULL),
+            (SELECT COUNT(*) FROM stcs_chunks WHERE truncated)
+    """,
+    )
 
 
 def create_node_comparisons():
@@ -751,18 +1016,24 @@ def create_case_metrics():
         v.cor,
         a.sim_str, a.apted_distance, a.apted_norm_distance, a.jip_n, a.jip_p,
         a.apted_deletions, a.apted_insertions, a.apted_renames, a.apted_matches, a.apted_error,
-        t.sim_sem_t,
-        s.sim_sem_a
+        cp.nr_co_present_nodes,
+        t.nr_pairs_text, t.sim_sem_t,
+        s.nr_pairs_attributes, s.sim_sem_a,
+        st.nr_chunks_gt, st.nr_chunks_gt_matched, st.nr_chunks_con, st.nr_chunks_con_matched,
+        st.stcs_gt, st.stcs_cons, st.stcs_harmonic
     FROM cases AS c
         LEFT JOIN validation AS v USING (case_id, mschema, treatment_repl)
         LEFT JOIN apted AS a USING (case_id, mschema, treatment_repl)
+        LEFT JOIN co_present AS cp USING (case_id, mschema, treatment_repl)
         LEFT JOIN sem_text AS t USING (case_id, mschema, treatment_repl)
         LEFT JOIN sem_attributes AS s USING (case_id, mschema, treatment_repl)
+        LEFT JOIN stcs AS st USING (case_id, mschema, treatment_repl)
     """)
     debug_query(
-        "case_metrics: %d rows; non-empty cor=%d, sim_str=%d, sim_sem_t=%d, sim_sem_a=%d",
+        "case_metrics: %d rows; non-empty cor=%d, sim_str=%d, sim_sem_t=%d, sim_sem_a=%d, stcs_gt=%d, stcs_cons=%d, stcs_harmonic=%d",
         """
-        SELECT COUNT(*), COUNT(cor), COUNT(sim_str), COUNT(sim_sem_t), COUNT(sim_sem_a) FROM case_metrics
+        SELECT COUNT(*), COUNT(cor), COUNT(sim_str), COUNT(sim_sem_t), COUNT(sim_sem_a), COUNT(stcs_gt), COUNT(stcs_cons),
+            COUNT(stcs_harmonic) FROM case_metrics
     """,
     )
 
@@ -798,6 +1069,17 @@ def export_node_comparisons(comparisons_csv):
     logger.debug("export: %d comparison rows written", exported)
 
 
+def export_stcs_chunks(stcs_csv):
+    """Export: one row per chunk and direction with the content of the other tree at its path (NULL columns: no match)"""
+    logger.info("Exporting the STCS chunks to %s", stcs_csv)
+    [(exported,)] = conn.execute(f"""
+    COPY (
+        SELECT * FROM stcs_chunks ORDER BY case_id, mschema, treatment_repl, direction DESC, src_root_path
+    ) TO {sql_literal(stcs_csv)} (HEADER)
+    """).fetchall()
+    logger.debug("export: %d chunk rows written", exported)
+
+
 def display_context(full_display):
     """Scoped pandas display settings; a no-op context keeps the pandas defaults (option_context() needs 2+ args)"""
     options = [part for item in FULL_DISPLAY_OPTIONS.items() for part in item]
@@ -824,6 +1106,31 @@ def report():
         ).df()
     )
     print(conn.sql("SELECT * FROM apted WHERE apted_error IS NOT NULL").df())
+
+    print("-- parsed cases without a semantic score (no co-present node pairs) --")
+    print(
+        conn.sql("""
+        SELECT mschema, treatment_repl,
+            COUNT(*) AS nr_parsed,
+            COUNT(*) FILTER (WHERE sim_sem_t IS NULL) AS nr_no_sim_sem_t,
+            COUNT(*) FILTER (WHERE sim_sem_a IS NULL) AS nr_no_sim_sem_a,
+            median(nr_co_present_nodes) FILTER (WHERE sim_sem_t IS NULL) AS median_co_present_without_t
+        FROM case_metrics WHERE parsed GROUP BY ALL ORDER BY ALL
+    """).df()
+    )
+
+    print("-- STCS: chunks and matches (per schema, treatment and direction) --")
+    print(
+        conn.sql("""
+        SELECT mschema, treatment_repl, direction,
+            COUNT(*) AS nr_chunks,
+            COUNT(*) FILTER (WHERE tgt_n_nodes IS NOT NULL) AS nr_matched,
+            COUNT(*) FILTER (WHERE tgt_n_nodes IS NOT NULL AND tgt_flat IS NULL) AS nr_matched_without_content,
+            COUNT(*) FILTER (WHERE truncated) AS nr_truncated,
+            avg(chunk_sim) AS mean_chunk_sim
+        FROM stcs_chunks GROUP BY ALL ORDER BY ALL
+    """).df()
+    )
 
     print("-- per case --")
     case_metrics = conn.sql("SELECT * FROM case_metrics").df()
@@ -875,6 +1182,13 @@ def ensure_out_directories(out_files: list[Path]):
     help="Where to write the node-to-node comparisons. Default: next to --output_csv, "
     "as <output name>.node_comparisons.csv.",
 )
+@click.option(
+    "--stcs_csv",
+    default=None,
+    type=click.Path(dir_okay=False),
+    help="Where to write the STCS chunks (one row per chunk and direction, with its match and similarity). "
+    "Default: next to --output_csv, as <output name>.stcs_chunks.csv.",
+)
 # count=True so that `-v`, `-vv` and `-vvv` all work. There are only two levels, so any count means DEBUG.
 @click.option(
     "--verbose",
@@ -887,13 +1201,14 @@ def ensure_out_directories(out_files: list[Path]):
     is_flag=True,
     help="Print all columns and full cell text in the report, e.g. the APTED error messages.",
 )
-def main(log_csv, output_csv, base_data_dir, comparisons_csv, verbose, full_display):
+def main(log_csv, output_csv, base_data_dir, comparisons_csv, stcs_csv, verbose, full_display):
     """Computes all experiment metrics and exports them next to the input columns."""
     configure_logging(verbose)
     comparisons_csv = comparisons_csv or str(
         Path(output_csv).with_suffix(".node_comparisons.csv")
     )
-    ensure_out_directories([Path(output_csv), Path(comparisons_csv)])
+    stcs_csv = stcs_csv or str(Path(output_csv).with_suffix(".stcs_chunks.csv"))
+    ensure_out_directories([Path(output_csv), Path(comparisons_csv), Path(stcs_csv)])
     logger.info(
         "Computing experiment metrics: log=%s, output=%s, base data dir=%s",
         log_csv,
@@ -914,11 +1229,14 @@ def main(log_csv, output_csv, base_data_dir, comparisons_csv, verbose, full_disp
     create_tree_nodes()
     create_validation()
     create_apted()
+    create_co_present_nodes()
     create_semantic_similarities()
+    create_stcs()
     create_case_metrics()
     create_node_comparisons()
     export_case_metrics(output_csv)
     export_node_comparisons(comparisons_csv)
+    export_stcs_chunks(stcs_csv)
     # Decision: scoped with option_context, so the pandas settings do not leak outside the report.
     with display_context(full_display):
         report()
