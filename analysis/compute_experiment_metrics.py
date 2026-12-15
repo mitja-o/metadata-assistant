@@ -94,6 +94,11 @@ GROUP_KEY = CASE_KEY[1:]
 
 # a placeholder massi failed to fill
 GAP_PATTERN = r"\{(\{)?GAP_([0-9]+)[^\}]*\}+"
+# TODO(check the actual results!): CORRECTED? regex pattern.
+GAP_REGEX = re.compile(
+    r"\{\{?(GAP_\d+):[^{}]*\{?.*?\}?\}(?=\s*(?:\"|</))",
+    flags=re.DOTALL,
+)
 NOT_DERIVED = "not-derived-"
 # cosine similarity assigned to equal values / to unfilled gaps
 SIM_IDENTICAL, SIM_NOT_DERIVED = (1, -1)
@@ -103,10 +108,19 @@ FEATURE_TEXT, FEATURE_ATTRIBUTES = ("text", "attributes")
 SEM_METRICS = {FEATURE_TEXT: "sim_sem_t", FEATURE_ATTRIBUTES: "sim_sem_a"}
 
 # STCS: flattened chunk content, and the window of the encoder
-STCS_GT, STCS_CON = ("gt", "cons")  # direction = the chunked (source) tree: GT chunks read in CON, CON chunks read in GT
-STCS_PATH_SEPARATOR = "/"  # steps of a chunk root path: tag names without namespace and index
-STCS_VALUE_SEPARATOR = " "  # flattened content: the values of a chunk, in document order
-ENCODER_SPECIAL_TOKENS = 2  # [CLS] and [SEP]: the encoder window holds `max_seq_length` minus these
+STCS_GT, STCS_CON = (
+    "gt",
+    "cons",
+)  # direction = the chunked (source) tree: GT chunks read in CON, CON chunks read in GT
+STCS_PATH_SEPARATOR = (
+    "/"  # steps of a chunk root path: tag names without namespace and index
+)
+STCS_VALUE_SEPARATOR = (
+    " "  # flattened content: the values of a chunk, in document order
+)
+ENCODER_SPECIAL_TOKENS = (
+    2  # [CLS] and [SEP]: the encoder window holds `max_seq_length` minus these
+)
 
 # SQL fragments derived from the config above (keeps the queries free of repeated literals)
 TREATMENT_SQL = reduce(
@@ -194,8 +208,18 @@ def resolve_xml_content(r: dict) -> str:
     return r["resolutions"][0]["working_copy_xml_blueprint"]["content"]
 
 
+def replace_gap_placeholders(xml_text: str) -> str:
+    """Replace placeholders with `not-derived-<gap_id>`."""
+
+    def _repl(match: re.Match[str]) -> str:
+        gap_id = match.group(1).lower()
+        return f"not-derived-{gap_id}"
+
+    return GAP_REGEX.sub(_repl, xml_text)
+
+
 def cleanup_gap_failures(xml_data: str):
-    return re.sub(GAP_PATTERN, rf"{NOT_DERIVED}\1", xml_data)
+    return replace_gap_placeholders(xml_data)
 
 
 def cleanup_special_characters(xml_data: str):
@@ -525,7 +549,9 @@ def local_name(tag) -> str:
 
 
 def element_children(element) -> list:
-    return [child for child in element if isinstance(child.tag, str)]  # comments and instructions have no tag name
+    return [
+        child for child in element if isinstance(child.tag, str)
+    ]  # comments and instructions have no tag name
 
 
 def own_values(element) -> list[str]:
@@ -536,7 +562,13 @@ def own_values(element) -> list[str]:
 
 def subtree_values(elements) -> list[str]:
     """Values of the given nodes and everything below them, in document order"""
-    return [v for element in elements for node in element.iter() if isinstance(node.tag, str) for v in own_values(node)]
+    return [
+        v
+        for element in elements
+        for node in element.iter()
+        if isinstance(node.tag, str)
+        for v in own_values(node)
+    ]
 
 
 def ancestors_of(elements) -> list:
@@ -558,7 +590,11 @@ def chunk_tree(element, path: tuple[str, ...] | None = None) -> list[Chunk]:
     parts = []
     for tag in dict.fromkeys(tags):  # first appearance order
         members = tuple(child for child, t in zip(children, tags) if t == tag)
-        parts += [Chunk((*path, tag), members)] if len(members) > 1 else chunk_tree(members[0], (*path, tag))
+        parts += (
+            [Chunk((*path, tag), members)]
+            if len(members) > 1
+            else chunk_tree(members[0], (*path, tag))
+        )
     return parts
 
 
@@ -566,13 +602,21 @@ def nodes_at(root, path: tuple[str, ...]) -> list:
     """Every node of the tree on the path, in document order"""
     nodes = [root] if local_name(root.tag) == path[0] else []
     for tag in path[1:]:
-        nodes = [child for node in nodes for child in element_children(node) if local_name(child.tag) == tag]
+        nodes = [
+            child
+            for node in nodes
+            for child in element_children(node)
+            if local_name(child.tag) == tag
+        ]
     return nodes
 
 
 def elements_xml(elements) -> str:
     """The nodes as XML, one after the other (a group of siblings is therefore not a single document)"""
-    return "".join(etree.tostring(element, encoding="unicode", with_tail=False) for element in elements)
+    return "".join(
+        etree.tostring(element, encoding="unicode", with_tail=False)
+        for element in elements
+    )
 
 
 @cache
@@ -592,32 +636,43 @@ def chunk_comparison_rows(source_root, target_root) -> list[dict]:
         content = subtree_values(chunk.elements)
         if not content:
             continue  # nothing to compare: a node without any value below it
-        preamble = [v for node in ancestors_of(chunk.elements[:1]) for v in own_values(node)]
+        preamble = [
+            v for node in ancestors_of(chunk.elements[:1]) for v in own_values(node)
+        ]
         src_flat = flatten([*preamble, *content])
         matched = nodes_at(target_root, chunk.path)
         tgt_content = subtree_values(matched)
         tgt_preamble = [v for node in ancestors_of(matched) for v in own_values(node)]
         tgt_flat = flatten([*tgt_preamble, *tgt_content]) if tgt_content else None
-        rows.append({
-            "src_root_path": STCS_PATH_SEPARATOR.join(chunk.path),
-            "src_subtree": elements_xml(chunk.elements),
-            "src_preamble": flatten(preamble),
-            "src_flat": src_flat,
-            "src_tokens": token_count(src_flat),
-            "tgt_n_nodes": len(matched) or None,
-            "tgt_subtree": elements_xml(matched) if matched else None,
-            "tgt_preamble": flatten(tgt_preamble) if matched else None,
-            "tgt_flat": tgt_flat,
-            "tgt_tokens": token_count(tgt_flat) if tgt_flat else None,
-        })
+        rows.append(
+            {
+                "src_root_path": STCS_PATH_SEPARATOR.join(chunk.path),
+                "src_subtree": elements_xml(chunk.elements),
+                "src_preamble": flatten(preamble),
+                "src_flat": src_flat,
+                "src_tokens": token_count(src_flat),
+                "tgt_n_nodes": len(matched) or None,
+                "tgt_subtree": elements_xml(matched) if matched else None,
+                "tgt_preamble": flatten(tgt_preamble) if matched else None,
+                "tgt_flat": tgt_flat,
+                "tgt_tokens": token_count(tgt_flat) if tgt_flat else None,
+            }
+        )
     return rows
 
 
 @json_udf(lambda error: {"error": error, "rows": []})
 def stcs_comparison_json(outcome_json: str, ground_truth_tree_path: str):
-    gt_root, cons_root = get_root(parse_xml_file(ground_truth_tree_path)), get_root(outcome_tree(outcome_json))
+    gt_root, cons_root = (
+        get_root(parse_xml_file(ground_truth_tree_path)),
+        get_root(outcome_tree(outcome_json)),
+    )
     directions = ((STCS_GT, gt_root, cons_root), (STCS_CON, cons_root, gt_root))
-    rows = [{"direction": d, **row} for d, source, target in directions for row in chunk_comparison_rows(source, target)]
+    rows = [
+        {"direction": d, **row}
+        for d, source, target in directions
+        for row in chunk_comparison_rows(source, target)
+    ]
     return {"error": None, "rows": rows}
 
 
@@ -879,7 +934,9 @@ def create_semantic_similarities():
 
 def create_stcs():
     """Step 6.5: STCS, the semantic tree content similarity (see "Operations: STCS")"""
-    logger.info("Step 6.5: semantic tree content similarity (STCS): chunking, matching and comparing the chunks")
+    logger.info(
+        "Step 6.5: semantic tree content similarity (STCS): chunking, matching and comparing the chunks"
+    )
     # Chunks and matches come from one UDF per parsed case; the similarity is computed in SQL like SIMsemT / SIMsemA.
     conn.sql("""
     CREATE OR REPLACE TABLE stcs_runs AS
@@ -1201,7 +1258,9 @@ def ensure_out_directories(out_files: list[Path]):
     is_flag=True,
     help="Print all columns and full cell text in the report, e.g. the APTED error messages.",
 )
-def main(log_csv, output_csv, base_data_dir, comparisons_csv, stcs_csv, verbose, full_display):
+def main(
+    log_csv, output_csv, base_data_dir, comparisons_csv, stcs_csv, verbose, full_display
+):
     """Computes all experiment metrics and exports them next to the input columns."""
     configure_logging(verbose)
     comparisons_csv = comparisons_csv or str(
