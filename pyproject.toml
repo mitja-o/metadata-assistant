@@ -42,6 +42,7 @@ analysis = [
     "tol-colors>=2.2.0",
     "jupysql>=0.11.1",
     "pytz>=2026.4",
+    "choix>=0.5.0",
 ]
 dev = [
     "black>=26.1.0",
