@@ -13,6 +13,11 @@ restricted to the code that feeds:
 Left out on purpose: sample / IV / treatment descriptives (Step 1), the AIB metric and plan
 insights (Step 7), per-attribute-key and hierarchy diagnostics, statistical tests, plots.
 
+SIMsemT and SIMsemA score the co-present node pairs whose ground-truth node carries the feature (see PAIR_* in the
+config); the `pair_case` column of `node_comparisons` says which side of a pair carries it. The metrics export the
+scored pairs (`nr_pairs_<feature>`), the ground-truth nodes with the feature (`nr_gt_<feature>`) and the share of them
+that are scored (`pct_gt_<feature>_co_present`).
+
 Result tables stay in the DuckDB connection `conn`:
     cases, tree_nodes, validation, validation_errors, apted, apted_operations, co_present, sem_pairs_*, sem_*, stcs_runs, stcs_chunks,
     stcs, case_metrics, node_comparisons
@@ -121,6 +126,16 @@ SEM_THRESHOLD = 0.9
 SEM_THRESHOLD_SUFFIX = f"__t{round(SEM_THRESHOLD * 100)}".rstrip("0")
 # Prefix of the variants that divide by the ground-truth nodes with the feature, not by the co-present pairs
 AG_GT_PREFIX = "ag_gt__"
+# Scope of the semantic metrics: a co-present node pair is scored when the ground-truth node carries the feature
+# (non-empty text, or at least one attribute). `pair_case` says which side of the pair carries it:
+#   both       -> compute_cos_similarity of the two values;
+#   gt_only    -> SIM_NOT_DERIVED (angular similarity 0): the constructed node leaves out what the ground truth has.
+# Not scored, because the two nodes are not comparable (the exports of the attribute keys still label them):
+#   cons_only  -> massi adds a value where the ground truth has none;
+#   neither    -> both sides are empty; STS and COR already measure that the nodes sit at the same path.
+PAIR_BOTH, PAIR_CONS_ONLY, PAIR_GT_ONLY = ("both", "cons_only", "gt_only")
+# percentages are exported on a 0 to 100 scale
+PERCENT = 100
 
 # APTED edit kinds: key in the breakdown JSON, the cons_label and gt_label of a row (NULL where the node is on one side only).
 # Tree 1 = constructed, tree 2 = ground truth: a "deletion" is a node only in the constructed tree (hallucinated),
@@ -525,16 +540,19 @@ def embed(value: str):
     return embedding_model().encode(value, show_progress_bar=False).reshape(1, -1)
 
 
-def compute_cos_similarity(v1: str, v2: str) -> float | None:
+def compute_cos_similarity(v1: str, v2: str) -> float:
     if v1 == v2:
         return SIM_IDENTICAL
     if (
         NOT_DERIVED in v1 or NOT_DERIVED in v2
     ):  # unfilled gap counts as maximally dissimilar (acos(-1) = pi)
         return SIM_NOT_DERIVED
-    if not v1 or not v2:
-        return None
+    if not v1 or not v2:  # empty values are treated the same as not-derived
+        return SIM_NOT_DERIVED
     return cosine_similarity(embed(v1), embed(v2))[0][0].item()
+# Note: node values reach this function JSON-encoded (an empty text is `""`, a missing one `null`), so the emptiness of
+# a node is decided in `create_semantic_similarities` from `node_has_<feature>`, not here. DuckDB does not call a UDF
+# with a SQL NULL argument either, so the empty-value branch above only guards plain empty strings.
 
 
 register(compute_cos_similarity, VARCHAR, VARCHAR, ret=DOUBLE)
@@ -960,7 +978,8 @@ def create_co_present_nodes():
     # Decision: every parsed case gets a row, with 0 when no path is shared. SIMsemT and SIMsemA are means over
     # co-present nodes, so they are undefined (NULL) at 0. This count makes that case visible and explainable:
     # a constructed tree whose element names sit in another XML namespace shares only the root path with the
-    # ground truth, so it has nr_co_present_nodes = 1 and no text pairs at all.
+    # ground truth, so it has nr_co_present_nodes = 1. Its root pair (usually without text) is not scored,
+    # so SIMsemT is NULL there.
     conn.sql(f"""
     CREATE OR REPLACE TABLE co_present AS
     SELECT c.case_id, c.mschema, c.treatment_repl, COUNT(g.case_id) AS nr_co_present_nodes
@@ -992,13 +1011,21 @@ def create_semantic_similarities():
     # become one loop over the node feature. Treatments no longer need separate tables: the join key has them.
     for feat, metric in SEM_METRICS.items():
         logger.info("Steps 5 and 6: semantic similarity of node %s (%s)", feat, metric)
-        # Node pairs: the same path in the constructed and the ground-truth tree, both carrying the feature.
+        # Node pairs: the same path in the constructed and the ground-truth tree, where the ground-truth node
+        # carries the feature. `pair_case` tells whether the constructed node does too: a `both` pair is compared by
+        # value, a `gt_only` pair is maximally dissimilar (see PAIR_* above).
+        # Decision: the emptiness comes from `node_has_<feature>` (whitespace-only text is empty), not from the
+        # string: the node values are JSON-encoded, so an empty text arrives as `""` or `null`, which never is "".
+        # The values of a side without the feature are NULL in the table, so the exports show no `null` or `""`.
         conn.sql(f"""
         CREATE OR REPLACE TABLE sem_pairs_{feat} AS
         SELECT c.case_id, c.mschema, c.treatment_repl, c.node_path, c.node_tag,
-            c.node_{feat} AS cons_value,
+            CASE WHEN c.node_has_{feat} THEN '{PAIR_BOTH}' ELSE '{PAIR_GT_ONLY}' END AS pair_case,
+            CASE WHEN c.node_has_{feat} THEN c.node_{feat} END AS cons_value,
             g.node_{feat} AS gt_value,
-            compute_cos_similarity(c.node_{feat}, g.node_{feat}) AS cos_sim,
+            CASE pair_case
+                WHEN '{PAIR_BOTH}' THEN compute_cos_similarity(c.node_{feat}, g.node_{feat})
+                ELSE {SIM_NOT_DERIVED} END AS cos_sim,
             -- angular similarity of the pair, as the metric below averages it (same DECIMAL cast)
             1 - acos(cos_sim::DECIMAL) / pi() AS ang_sim
         FROM tree_nodes AS c
@@ -1007,19 +1034,21 @@ def create_semantic_similarities():
                 AND c.case_id = g.case_id                    -- in the same case
                 AND c.mschema = g.mschema                    -- for the same metadata
                 AND c.treatment_repl = g.treatment_repl      -- with the same information provider
-        WHERE c.side = '{SIDE_CONS}' AND g.side = '{SIDE_GT}'
-            AND c.node_has_{feat} AND g.node_has_{feat}      -- both have the feature
+        WHERE c.side = '{SIDE_CONS}' AND g.side = '{SIDE_GT}' AND g.node_has_{feat}
         """)
-        # SVS = 1 - mean angular distance over the pairs. The DECIMAL cast (3 decimals) is kept from the
+        # SVS = 1 - mean angular distance over the scored pairs. The DECIMAL cast (3 decimals) is kept from the
         # notebook: it rounds float noise such as 1.0000001 that would make acos() raise.
         # Decision: built from the parsed cases, LEFT JOINed to the pairs, so a case without pairs keeps its row
         # with nr_pairs_{feat} = 0. Its metric stays NULL (NULLIF avoids a division by zero): a mean over no
         # pairs is undefined, and 0 or 1 would claim a similarity that nothing was measured for.
-        # Against the ground truth (`ag_gt__`): the same sums, but divided by every ground-truth node that carries the
-        # feature (non-empty text, or at least one attribute), not only by the co-present ones. A ground-truth node
-        # without a partner in the constructed tree (omitted, or at another path) adds 0 to the sum and 1 to the
-        # denominator, so a perfect output scores 1 and a case without any pair scores 0 (COALESCE), not NULL.
-        # NULL only when the ground truth has no node with the feature. Parsed cases only, like the other variants.
+        # Every scored pair has a ground-truth node with the feature, so `nr_pairs_<feat>` of the ground-truth
+        # nodes with the feature (`nr_gt_<feat>`) have a co-present partner: that share is the coverage of the
+        # metric (`pct_gt_<feat>_co_present`).
+        # Against the ground truth (`ag_gt__`): the same sums, divided by every ground-truth node that carries the
+        # feature, not only by the co-present ones. A ground-truth node without a partner in the constructed tree
+        # (omitted, or at another path) adds 0 to the sum and 1 to the denominator, so a perfect output scores 1 and a
+        # case without any pair scores 0 (COALESCE), not NULL. NULL only when the ground truth has no node with the
+        # feature. Parsed cases only, like the other variants. It equals the metric times the coverage.
         conn.sql(f"""
         CREATE OR REPLACE TABLE sem_{feat} AS
         WITH gt_counts AS (
@@ -1033,11 +1062,11 @@ def create_semantic_similarities():
             COALESCE(ANY_VALUE(g.nr_gt_{feat}), 0) AS nr_gt_{feat},
             1 - SUM(acos(p.cos_sim::DECIMAL)) / (pi() * NULLIF(COUNT(p.case_id), 0)) AS {metric},
             -- Sensitivity variant: the same mean, but a pair below SEM_THRESHOLD counts as 0. The denominator
-            -- is unchanged (all pairs), so the value is never above the unmasked metric. A pair without a
-            -- similarity (NULL) counts as 0 here, whereas the unmasked mean treats it as a similarity of 1.
+            -- is unchanged (all scored pairs), so the value is never above the unmasked metric.
             SUM(CASE WHEN p.ang_sim >= {SEM_THRESHOLD} THEN p.ang_sim ELSE 0 END)
                 / NULLIF(COUNT(p.case_id), 0) AS {metric}{SEM_THRESHOLD_SUFFIX},
-            COALESCE(SUM(p.ang_sim), 0) / NULLIF(ANY_VALUE(g.nr_gt_{feat}), 0) AS {AG_GT_PREFIX}{metric},
+            COALESCE(SUM(p.ang_sim), 0)
+                / NULLIF(ANY_VALUE(g.nr_gt_{feat}), 0) AS {AG_GT_PREFIX}{metric},
             SUM(CASE WHEN p.ang_sim >= {SEM_THRESHOLD} THEN p.ang_sim ELSE 0 END)
                 / NULLIF(ANY_VALUE(g.nr_gt_{feat}), 0) AS {AG_GT_PREFIX}{metric}{SEM_THRESHOLD_SUFFIX}
         FROM cases AS c
@@ -1150,7 +1179,7 @@ def create_node_comparisons():
                 AND c.mschema = g.mschema
                 AND c.treatment_repl = g.treatment_repl
         WHERE c.side = '{SIDE_CONS}' AND g.side = '{SIDE_GT}'
-            AND (c.node_has_attributes OR g.node_has_attributes)
+            AND g.node_has_attributes  -- the scored pairs: the ground-truth node carries attributes
     ), attribute_keys AS (  -- every key of either side; UNION (not ALL) keeps a shared key once
         -- `p.*`, not `*`: a bare `*` would drag in json_each's own columns, which differ per side and defeat the UNION
         SELECT p.*, je.key AS node_attribute_key FROM attribute_pairs AS p, json_each(p.cons_attributes) AS je
@@ -1162,7 +1191,8 @@ def create_node_comparisons():
         NULL::VARCHAR AS node_attribute_key,
         cons_value AS node_value,
         gt_value AS gt_node_value,
-        cos_sim
+        cos_sim,
+        pair_case
     FROM sem_pairs_{FEATURE_TEXT}
     UNION ALL
     SELECT case_id, mschema, treatment_repl, node_path ->> '$', node_tag ->> '$',
@@ -1170,7 +1200,11 @@ def create_node_comparisons():
         node_attribute_key,
         json_extract(cons_attributes, '$."' || node_attribute_key || '"') AS node_value,
         json_extract(gt_attributes, '$."' || node_attribute_key || '"') AS gt_node_value,
-        compute_cos_similarity(node_value, gt_node_value) AS cos_sim
+        compute_cos_similarity(node_value, gt_node_value) AS cos_sim,
+        -- a key on one side only is a hallucinated (`cons_only`) or omitted (`gt_only`) attribute
+        CASE WHEN node_value IS NOT NULL AND gt_node_value IS NOT NULL THEN '{PAIR_BOTH}'
+             WHEN node_value IS NOT NULL THEN '{PAIR_CONS_ONLY}'
+             ELSE '{PAIR_GT_ONLY}' END AS pair_case
     FROM attribute_keys
     """)
     debug_query(
@@ -1191,6 +1225,12 @@ def create_node_comparisons():
 def create_case_metrics():
     """Step 7: one row per case x schema x treatment with every variable"""
     logger.info("Step 7: assembling one row of metrics per case")
+    # Coverage of the semantic metrics: the share of the ground-truth nodes with the feature (non-empty text, or at
+    # least one attribute) that have a co-present node in the constructed tree, i.e. the part of the ground truth that
+    # `sim_sem_*` is computed over. NULL where the ground truth has no such node or the tree did not parse.
+    share_columns = lambda alias, feat: (
+        f"{PERCENT} * {alias}.nr_pairs_{feat} / NULLIF({alias}.nr_gt_{feat}, 0) AS pct_gt_{feat}_co_present"
+    )
     conn.sql(f"""
     CREATE OR REPLACE TABLE case_metrics AS
     SELECT c.log_row, c.case_id, c.mschema, c.treatment_repl,
@@ -1200,10 +1240,13 @@ def create_case_metrics():
         a.sim_str, a.apted_distance, a.apted_norm_distance, a.jip_n, a.jip_p,
         a.apted_deletions, a.apted_insertions, a.apted_renames, a.apted_matches, a.apted_error,
         cp.nr_co_present_nodes,
-        t.nr_pairs_text, t.nr_gt_text, t.sim_sem_t, t.sim_sem_t{SEM_THRESHOLD_SUFFIX},
+        t.nr_pairs_text, t.nr_gt_text,
+        t.sim_sem_t, t.sim_sem_t{SEM_THRESHOLD_SUFFIX},
         t.{AG_GT_PREFIX}sim_sem_t, t.{AG_GT_PREFIX}sim_sem_t{SEM_THRESHOLD_SUFFIX},
-        s.nr_pairs_attributes, s.nr_gt_attributes, s.sim_sem_a, s.sim_sem_a{SEM_THRESHOLD_SUFFIX},
+        s.nr_pairs_attributes, s.nr_gt_attributes,
+        s.sim_sem_a, s.sim_sem_a{SEM_THRESHOLD_SUFFIX},
         s.{AG_GT_PREFIX}sim_sem_a, s.{AG_GT_PREFIX}sim_sem_a{SEM_THRESHOLD_SUFFIX},
+        {share_columns("t", FEATURE_TEXT)}, {share_columns("s", FEATURE_ATTRIBUTES)},
         st.nr_chunks_gt, st.nr_chunks_gt_matched, st.nr_chunks_con, st.nr_chunks_con_matched,
         st.stcs_gt, st.stcs_cons, st.stcs_harmonic
     FROM cases AS c
