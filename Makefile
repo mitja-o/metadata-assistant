@@ -345,7 +345,7 @@ rank-subtree: subtree-similarity
 # ~~~~~~~~~~~~~~~~~
 
 clean-metrics:
-	rm -rf _metrics bl1/_metrics va1/_metrics va2/_metrics
+	rm -rf analysis/_metrics analysis/bl1/_metrics analysis/va1/_metrics analysis/va2/_metrics
 
 clean-scores-and-rankings:
 	rm -rf ${SCORE_DIR} ${RANK_DIR}

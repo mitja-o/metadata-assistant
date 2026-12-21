@@ -25,7 +25,19 @@ Here are the highlighted few:
 
 ### Evaluation utilities
 
-- `make evaluate` - unpack the evaluation dataset and run the evaluation framework
+The two make targets below run the evaluation suites:
+
+- `make evaluate` - unpack the evaluation dataset and run the evaluation framework for the main experiments
+- `make evaluate-vvv` - unpack the evaluation dataset and run the evaluation framework on all additional experiments
+
+### Analaysis
+
+Below are the two most important make targets for the analysis:
+
+- `make compute-metrics` - compute the required metrics for the main experiments
+- `make compute-metrics-vvv` - compute the required metrics for all additional experiments
+
+Read more in the [`analysis/` README](./analysis/README.md).
 
 ### Local infrastructure
 
