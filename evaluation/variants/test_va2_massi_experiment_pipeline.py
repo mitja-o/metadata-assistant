@@ -106,6 +106,7 @@ class Test_Massi_GBIF_Scenarios_X_Cases(ScenarioBasedSuite):
     scenarios_x_cases = load_scenarios_x_cases(
         {
             "variant": VARIANT,
+            "strategy": "none-pinned-llm",
             "provider": "openai-platform",
         },
         # FIXME: remove case_head_limit=<num> for the real run (all 179 cases).

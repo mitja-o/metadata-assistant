@@ -1,0 +1,7 @@
+,variant,schema,strategy,provider,config
+0,bl1,dwc,none,ollama,"{""provider"": ""ollama"", ""core_llm"": ""qwen3.5:4b""}"
+1,bl1,eml,none,ollama,"{""provider"": ""ollama"", ""core_llm"": ""qwen3.5:4b""}"
+2,bl1,dwc,none,openai-platform,"{""provider"": ""openai-platform"", ""core_platform"": ""openai"", ""core_llm"": ""gpt-5-mini""}"
+3,bl1,eml,none,openai-platform,"{""provider"": ""openai-platform"", ""core_platform"": ""openai"", ""core_llm"": ""gpt-5-mini""}"
+4,bl1,dwc,none-pinned-llm,openai-platform,"{""provider"": ""openai-platform"", ""core_platform"": ""openai"", ""core_llm"": ""gpt-5.4-mini-2026-03-17""}"
+5,bl1,eml,none-pinned-llm,openai-platform,"{""provider"": ""openai-platform"", ""core_platform"": ""openai"", ""core_llm"": ""gpt-5.4-mini-2026-03-17""}"

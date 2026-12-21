@@ -326,10 +326,10 @@ def load_scenarios_x_cases(
         else (
             cross_scenario_cases[
                 cross_scenario_cases["scenario_x_case_tag"].apply(
-                    lambda t: t not in logged_case_tags
+                    lambda t: (t not in logged_case_tags)
                 )
             ]
-            if (logged_case_tags := scenario_x_case_log["scenario_x_case_tag"].tolist())
+            if (logged_case_tags := scenario_x_case_log["scenario_x_case_tag"].tolist()) or (True)
             else pd.DataFrame()
         )
     )
