@@ -75,9 +75,14 @@ evaluate: pyproject.toml evaluation evaluation/runtime/gbif_cases.csv evaluation
 		| tee 'evaluation/reports/runs/run-$(shell date +%s).txt'
 
 
+evaluation-variants-cases: evaluation/defaults/bl1/experiment_scenarios.csv evaluation/defaults/va1/experiment_scenarios.csv evaluation/defaults/va2/experiment_scenarios.csv
+	cp evaluation/defaults/bl1/experiment_scenarios.csv evaluation/runtime/bl1/experiment_scenarios.csv
+	cp evaluation/defaults/va1/experiment_scenarios.csv evaluation/runtime/va1/experiment_scenarios.csv
+	cp evaluation/defaults/va2/experiment_scenarios.csv evaluation/runtime/va2/experiment_scenarios.csv
+
 # run the additional variant experiments
 .PHONY: evaluate-variants
-evaluate-variants evaluate-vvv:  pyproject.toml evaluation evaluation/runtime/gbif_cases.csv
+evaluate-variants evaluate-vvv:  pyproject.toml evaluation evaluation/runtime/gbif_cases.csv evaluation-variants-cases
 	@echo "⚗️ Running additional variant experiments"
 	mkdir -p evaluation/reports/runs/variants/
 	uv run --group dev --group sandbox --group observability pytest evaluation/variants \
@@ -109,17 +114,23 @@ compute-metrics: prep-analysis
 # Additional experiments
 # ~~~~~~~~~~~~~~~~~~~~~~
 
-analysis/bl1/experiment_cross_scenarios_cases.log.csv analysis-bl1-log: evaluation/runtime/bl1/experiment_cross_scenarios_cases.log.csv
+analysis/bl1/experiment_cross_scenarios_cases.log.csv: evaluation/runtime/bl1/experiment_cross_scenarios_cases.log.csv
 	mkdir -p analysis/bl1/
 	cp evaluation/runtime/bl1/experiment_cross_scenarios_cases.log.csv analysis/bl1/experiment_cross_scenarios_cases.log.csv
 
-analysis/va1/experiment_cross_scenarios_cases.log.csv analysis-va1-log: evaluation/runtime/va1/experiment_cross_scenarios_cases.log.csv
+analysis-bl1-log: analysis/bl1/experiment_cross_scenarios_cases.log.csv
+
+analysis/va1/experiment_cross_scenarios_cases.log.csv: evaluation/runtime/va1/experiment_cross_scenarios_cases.log.csv
 	mkdir -p analysis/va1/
 	cp evaluation/runtime/va1/experiment_cross_scenarios_cases.log.csv analysis/va1/experiment_cross_scenarios_cases.log.csv
 
-analysis/va2/experiment_cross_scenarios_cases.log.csv analysis-va2-log: evaluation/runtime/va2/experiment_cross_scenarios_cases.log.csv
+analysis-va1-log: analysis/va1/experiment_cross_scenarios_cases.log.csv
+
+analysis/va2/experiment_cross_scenarios_cases.log.csv: evaluation/runtime/va2/experiment_cross_scenarios_cases.log.csv
 	mkdir -p analysis/va2/
 	cp evaluation/runtime/va2/experiment_cross_scenarios_cases.log.csv analysis/va2/experiment_cross_scenarios_cases.log.csv
+
+analysis-va2-log: analysis/va2/experiment_cross_scenarios_cases.log.csv
 
 prep-analysis-variants: analysis-bl1-log analysis-va1-log analysis-va2-log 
 	@echo "⚗️ Additional experiment results are ready for analysis"
@@ -155,6 +166,189 @@ compute-metrics-va2: analysis-va2-log
 		--full_display
 
 compute-metrics-variants compute-metrics-vvv: compute-metrics-bl1 compute-metrics-va1 compute-metrics-va2
+
+# Per-task scoring and candidate ranking
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+# Decision: the paths and the uv call are variables, so that the five scoring rules differ only by candidate.
+SCORE_DIR := analysis/_scorecards
+RANK_DIR := analysis/_ranking
+GT_DIR := _data/gbif_data_archive/
+UV_ANALYSIS := uv run --reinstall-package massi --group dev --group sandbox --group analysis
+
+# the scorecards are real files: `make` skips a candidate whose log has not changed
+SCORECARDS := $(SCORE_DIR)/og-data.scorecard.csv \
+	$(SCORE_DIR)/og-author.scorecard.csv \
+	$(SCORE_DIR)/bl1.scorecard.csv \
+	$(SCORE_DIR)/va1.scorecard.csv \
+	$(SCORE_DIR)/va2.scorecard.csv
+
+# og:data and og:author are two candidates of the same log, told apart by --strategy
+$(SCORE_DIR)/og-data.scorecard.csv score-tasks-og-data: analysis/experiment_cross_scenarios_cases.log.csv
+	@echo "🎯 Scoring candidate og:data per task"
+	$(UV_ANALYSIS) \
+		python3 -m analysis.score_tasks \
+		--log_csv=analysis/experiment_cross_scenarios_cases.log.csv \
+		--base_data_dir=$(GT_DIR) \
+		--candidate=og:data \
+		--strategy=data-focus \
+		--nodes_csv=$(SCORE_DIR)/og-data.nodes.csv \
+		--scorecard_csv=$(SCORE_DIR)/og-data.scorecard.csv
+
+$(SCORE_DIR)/og-author.scorecard.csv score-tasks-og-author: analysis/experiment_cross_scenarios_cases.log.csv
+	@echo "🎯 Scoring candidate og:author per task"
+	$(UV_ANALYSIS) \
+		python3 -m analysis.score_tasks \
+		--log_csv=analysis/experiment_cross_scenarios_cases.log.csv \
+		--base_data_dir=$(GT_DIR) \
+		--candidate=og:author \
+		--strategy=author-focus \
+		--nodes_csv=$(SCORE_DIR)/og-author.nodes.csv \
+		--scorecard_csv=$(SCORE_DIR)/og-author.scorecard.csv
+
+# the variants have one hard-wired strategy: no --strategy
+$(SCORE_DIR)/bl1.scorecard.csv score-tasks-bl1: analysis/bl1/experiment_cross_scenarios_cases.log.csv
+	@echo "🎯 Scoring candidate bl1 per task"
+	$(UV_ANALYSIS) \
+		python3 -m analysis.score_tasks \
+		--log_csv=analysis/bl1/experiment_cross_scenarios_cases.log.csv \
+		--base_data_dir=$(GT_DIR) \
+		--candidate=bl1 \
+		--nodes_csv=$(SCORE_DIR)/bl1.nodes.csv \
+		--scorecard_csv=$(SCORE_DIR)/bl1.scorecard.csv
+
+$(SCORE_DIR)/va1.scorecard.csv score-tasks-va1: analysis/va1/experiment_cross_scenarios_cases.log.csv
+	@echo "🎯 Scoring candidate va1 per task"
+	$(UV_ANALYSIS) \
+		python3 -m analysis.score_tasks \
+		--log_csv=analysis/va1/experiment_cross_scenarios_cases.log.csv \
+		--base_data_dir=$(GT_DIR) \
+		--candidate=va1 \
+		--nodes_csv=$(SCORE_DIR)/va1.nodes.csv \
+		--scorecard_csv=$(SCORE_DIR)/va1.scorecard.csv
+
+$(SCORE_DIR)/va2.scorecard.csv score-tasks-va2: analysis/va2/experiment_cross_scenarios_cases.log.csv
+	@echo "🎯 Scoring candidate va2 per task"
+	$(UV_ANALYSIS) \
+		python3 -m analysis.score_tasks \
+		--log_csv=analysis/va2/experiment_cross_scenarios_cases.log.csv \
+		--base_data_dir=$(GT_DIR) \
+		--candidate=va2 \
+		--nodes_csv=$(SCORE_DIR)/va2.nodes.csv \
+		--scorecard_csv=$(SCORE_DIR)/va2.scorecard.csv
+
+score-tasks: $(SCORECARDS)
+	@echo "🎯 All candidates are scored per task"
+	ls -l $(SCORECARDS)
+
+# the ranking needs no massi: no --reinstall-package, no sandbox group
+rank-candidates: score-tasks
+	@echo "🏆 Ranking the candidates (Plackett-Luce over per-task rankings)"
+	uv run --group analysis \
+		python3 -m analysis.rank_candidates \
+		$(SCORECARDS) \
+		--output_dir=$(RANK_DIR)
+
+# threshold sweep: rescoring from the node CSVs, so no massi and no APTED
+NODES_CSVS := $(SCORECARDS:.scorecard.csv=.nodes.csv)
+
+threshold-sweep: score-tasks
+	@echo "⚖️ Reranking under a threshold on the similarity of answered entries (threshold sweep)"
+	uv run --group analysis \
+		python3 -m analysis.threshold_sweep \
+		$(addprefix --scorecard_csv=,$(SCORECARDS)) \
+		$(addprefix --nodes_csv=,$(NODES_CSVS)) \
+		--output_dir=$(RANK_DIR)/threshold
+
+# persistence of the threshold ranking: reads the CSVs of `threshold-sweep` and draws the rank charts
+threshold-persistence: threshold-sweep
+	@echo "📈 Tracing whether the ranking persists over the thresholds"
+	uv run --group analysis \
+		python3 -m analysis.threshold_persistence \
+		--input_dir=$(RANK_DIR)/threshold \
+		--focus=bl1
+
+# tier table of the systems per score and threshold: reads the CSVs of `threshold-sweep`
+threshold-table: threshold-sweep
+	@echo "🧮 Building the tier tables from the threshold sweep"
+	uv run --group analysis \
+		python3 -m analysis.threshold_table \
+		--input_dir=$(RANK_DIR)/threshold \
+		--scopes=all,dwc,eml
+
+# parse errors: re-parses the outputs of the run logs with the functions of compute_metrics and prints the runs that
+# failed, with the reason and the text, for manual review. Restrict it to candidates and choose the number of examples:
+#   make parse-errors PARSE_CANDIDATES="va1 bl1" PARSE_EXAMPLES=10
+PARSE_EXAMPLES ?= 5
+parse-errors:
+	@echo "🧯 Parse errors of the candidates' outputs"
+	$(UV_ANALYSIS) \
+		python3 -m analysis.parse_errors \
+		$(addprefix --candidate=,$(PARSE_CANDIDATES)) \
+		--examples=$(PARSE_EXAMPLES) \
+		--output_dir=$(RANK_DIR)/parse
+
+# abstention agreement: a read-only look at the node and scorecard CSVs, so no massi and no APTED.
+# Review examples per schema, feature and pattern: `make abstention-agreement EXAMPLES=10` (default: that of the script)
+abstention-agreement: score-tasks
+	@echo "🤝 Comparing what bl1 answers against what the other candidates decline"
+	uv run --group analysis \
+		python3 -m analysis.abstention_agreement \
+		$(addprefix --nodes_csv=,$(NODES_CSVS)) \
+		$(addprefix --scorecard_csv=,$(SCORECARDS)) \
+		--focus=bl1 \
+		$(if $(EXAMPLES),--examples=$(EXAMPLES)) \
+		--output_dir=$(RANK_DIR)/agreement
+
+# Subtree similarity: a broader semantic comparison per task, outside the composite score. One run per candidate
+# (the ground-truth units are embedded again each time). Needs massi for the log helpers, like `score-tasks`.
+SUBTREE_DIR := analysis/_subtree
+
+# $(call SUBTREE_RULE,<target label>,<candidate label>,<log csv>,<extra options>)
+define SUBTREE_RULE
+$(SUBTREE_DIR)/$(1).tasks.csv subtree-similarity-$(1): $(3)
+	@echo "🌳 Subtree similarity of candidate $(2)"
+	$$(UV_ANALYSIS) \
+		python3 -m analysis.subtree_similarity \
+		--log_csv=$(3) \
+		--base_data_dir=$$(GT_DIR) \
+		--candidate=$(2) \
+		$(4) \
+		--output_prefix=$(SUBTREE_DIR)/$(1)
+endef
+
+# og:data and og:author are two candidates of the same log, told apart by --strategy
+$(eval $(call SUBTREE_RULE,og-data,og:data,analysis/experiment_cross_scenarios_cases.log.csv,--strategy=data-focus))
+$(eval $(call SUBTREE_RULE,og-author,og:author,analysis/experiment_cross_scenarios_cases.log.csv,--strategy=author-focus))
+$(eval $(call SUBTREE_RULE,bl1,bl1,analysis/bl1/experiment_cross_scenarios_cases.log.csv,))
+$(eval $(call SUBTREE_RULE,va1,va1,analysis/va1/experiment_cross_scenarios_cases.log.csv,))
+$(eval $(call SUBTREE_RULE,va2,va2,analysis/va2/experiment_cross_scenarios_cases.log.csv,))
+
+SUBTREE_TASKS := $(addprefix $(SUBTREE_DIR)/,$(addsuffix .tasks.csv,og-data og-author bl1 va1 va2))
+
+subtree-similarity: $(SUBTREE_TASKS)
+	@echo "🌳 Subtree similarity computed for all candidates; separation per candidate:"
+	ls -l $(SUBTREE_DIR)/*.separation.csv
+
+# ranking by subtree similarity: reads the CSVs of `subtree-similarity`, so no massi and no embeddings
+SUBTREE_SEPARATIONS := $(SUBTREE_TASKS:.tasks.csv=.separation.csv)
+
+rank-subtree: subtree-similarity
+	@echo "🏆 Ranking the candidates by subtree similarity (Plackett-Luce over per-task rankings)"
+	uv run --group analysis \
+		python3 -m analysis.rank_subtree \
+		$(addprefix --tasks_csv=,$(SUBTREE_TASKS)) \
+		$(addprefix --separation_csv=,$(SUBTREE_SEPARATIONS)) \
+		--output_dir=$(RANK_DIR)/subtree
+
+# Scoring Utilities
+# ~~~~~~~~~~~~~~~~~
+
+clean-metrics:
+	rm -rf _metrics bl1/_metrics va1/_metrics va2/_metrics
+
+clean-scores-and-rankings:
+	rm -rf ${SCORE_DIR} ${RANK_DIR}
 
 # Developer hints
 # ===============
