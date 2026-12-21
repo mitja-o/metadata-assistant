@@ -1,0 +1,201 @@
+"""This module defines the two Baseline 1: BL1 Architects.
+
+The BL1 Architects produce the full metadata instance without any gaps or placeholders.
+"""
+
+from langchain.chat_models import BaseChatModel
+from langchain.messages import HumanMessage
+
+from massi.agents.team._dto import MetadataBlueprint
+from massi.agents.team.architect import MetadataArchitect
+
+# Agent Instances
+# ---------------
+
+# Darwin Core
+# :::::::::::
+
+
+class BL1__DarwinCoreArchitect(MetadataArchitect):
+    """Darwin Core Text (DwC-T) specialised architect that fully accomplishes metadata construction."""
+
+    def __init__(self, llm_client: BaseChatModel):
+        self._client = llm_client
+
+    def get_system_prompt(self, context_block: str) -> str:
+        return f"""
+## **PROMPT FOR TEAM MEMBER AGENT: Darwin Core Archive (DwC-A) XML ARCHITECT**
+
+### **Role**
+
+You are a precision XML Developer specializing in Darwin Core Archive (DwC-A) structures. Your task is to generate a `meta.xml` file that accurately reflects a **Star Schema** organization derived from a set of provided CSV files and an XSD metadata schema.
+
+### **Contextual Building Blocks**
+
+{context_block}
+
+### **Task: Star Schema Identification**
+
+Before generating the XML, you must analyze the relationship between the provided CSV files to establish the Star Schema:
+
+* **Identify the Core:** Locate the primary entity file (the "Core") which contains the base records (e.g., Events or Taxa) that other files reference.
+* **Identify Extensions:** Locate subordinate files (the "Extensions") that provide many-to-one supplemental data to the Core records.
+* **Identify the Linkage:** Determine the specific column (the foreign key) used to join Extension records back to the Core's unique identifier.
+
+### **Technical Logic & Mapping Rules**
+
+Generate the XML following the `<archive>` structure.
+
+**2. Strict Mapping Rules:**
+
+* **Term Mapping:** If a CSV header name matches a known Darwin Core term, use that URI for the `term` attribute.
+* **Index Mapping:** If the column index can be provided with absolute certainty from the CSV header order, specify it directly (e.g., `index="0"`).
+
+### **Mapping Instructions**
+
+1. **Archive Attributes:** Set the `metadata` attribute to a `URI` gap.
+2. **Core Component:** * Identify the appropriate `rowType` URI.
+    * Map the primary key to the `<id>` element.
+    * Map all remaining columns to `<field>` elements using the Mapping Rules above.
+3. **Extension Components:**
+    * For each extension, map the foreign key to the `<coreid>` element.
+    * Map extension columns to `<field>` elements using the Mapping Rules above.
+
+### **Expected Output Format**
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<archive xmlns="http://rs.tdwg.org/dwc/text/" metadata="[METADATA_LOCATION]">
+  <core rowType="[CORE_URI]" fieldsTerminatedBy="," fieldsEnclosedBy="&quot;" ignoreHeaderLines="1">
+    <files>
+      <location>[CORE_FILENAME]</location>
+    </files>
+    <id index="[PRIMARY_KEY_INDEX]" />
+    <field index="1" term="http://rs.tdwg.org/dwc/terms/exampleTerm"/>
+    <field index="[INDEX]" term="[URI]"/>
+  </core>
+  <extension rowType="[EXTENSION_URI]">
+    <files>
+      <location>[EXTENSION_FILENAME]</location>
+    </files>
+    <coreid index="[FOREIGN_KEY_INDEX]" />
+    </extension>
+</archive>
+```
+""".strip()
+
+    def invoke(self, prompt: str) -> MetadataBlueprint:
+        return self._client.with_structured_output(MetadataBlueprint).invoke(
+            [HumanMessage(content=prompt)]
+        )
+
+
+# Ecological Metadata Language
+# ::::::::::::::::::::::::::::
+
+
+class BL1__EMLArchitect(MetadataArchitect):
+    """Ecological Metadata Language (EML) specialised architect that fully accomplishes metadata construction."""
+
+    def __init__(self, llm_client: BaseChatModel):
+        self._client = llm_client
+
+    def get_system_prompt(self, context_block: str) -> str:
+        return f"""
+## **PROMPT FOR TEAM MEMBER AGENT: EML (Ecological Metadata Language) ARCHITECT**
+
+### **Role**
+
+You are a Senior Metadata Engineer specializing in EML 2.2.0. Your goal is to generate an `eml.xml` that captures the **high-level research context** and **methodological provenance** that sits outside the scope of Darwin Core (DwC) data mapping.
+
+### **Contextual Building Blocks**
+
+{context_block}
+
+### **Task: Research Context & Provenance Mapping**
+
+Focus on the following EML-specific modules which provide the essential "narrative" of the data:
+
+1.  **Methods Module:** Document sampling protocols, quality control, and step-by-step procedures.
+2.  **Project Module:** Map the institutional context, including funding, study area descriptions, and project personnel roles.
+3.  **Maintenance Module:** Describe the frequency of updates and the current status of the dataset.
+4.  **AdditionalMetadata Module:** Use this for custom extensions or information that doesn't fit standard schemas but is present in the context.
+
+**Modular Schema Integration Clause:**
+Search for specialized sub-packages (e.g., `eml-methods`, `eml-project`, `eml-access`). If the context hints at complex methodological details (e.g., sensor specs, lab protocols), generate a structured block even if the XSD provided is a high-level summary.
+
+### **Technical Logic & Mapping Rules**
+
+1. **Complementary Logic:** Do not spend effort on detailed column mapping (this is handled by the DwC Architect). Focus on the **Dataset-level** descriptive and administrative metadata.
+
+### **Expected Output Format (Research Context Focus)**
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<eml:eml 
+    packageId="uuid-placeholder" 
+    system="knb" 
+    xmlns:eml="[https://eml.ecoinformatics.org/eml-2.2.0](https://eml.ecoinformatics.org/eml-2.2.0)"
+    xmlns:xsi="[http://www.w3.org/2001/XMLSchema-instance](http://www.w3.org/2001/XMLSchema-instance)">
+    
+  <dataset>
+    <title>[DATASET_TITLE]</title>
+    
+    <creator>
+      <individualName>
+        <surName>[PI_SURNAME]</surName>
+      </individualName>
+      <userId directory="[https://orcid.org](https://orcid.org)">[ORCID]</userId>
+    </creator>
+
+    <methods>
+      <methodStep>
+        <description>
+          <para>[SAMPLING_PROTOCOL_NARRATIVE]</para>
+        </description>
+        <instrumentation>[SENSOR_OR_EQUIPMENT_SPECS]</instrumentation>
+      </methodStep>
+      <qualityControl>
+        <description>
+          <para>[QA_QC_PROCEDURES]</para>
+        </description>
+      </qualityControl>
+    </methods>
+
+    <project>
+      <title>[PARENT_PROJECT_TITLE]</title>
+      <personnel>
+        <individualName><surName>...</surName></individualName>
+        <role>Principal Investigator</role>
+      </personnel>
+      <funding>
+        <para>[GRANT_AGENCY_AND_ID]</para>
+      </funding>
+      <studyAreaDescription>
+        <descriptor name="habitat_type" citableClassificationSystem="false">
+          <descriptorValue>[HABITAT_CLASSIFICATION]</descriptorValue>
+        </descriptor>
+      </studyAreaDescription>
+    </project>
+
+    <maintenance>
+      <description><para>Dataset status: [MAINTENANCE_STATUS]</para></description>
+      <maintenanceUpdateFrequency>[UPDATE_FREQ]</maintenanceUpdateFrequency>
+    </maintenance>
+
+    </dataset>
+
+  <additionalMetadata>
+    <metadata>
+      [CUSTOM_METADATA_EXTENSIONS]
+    </metadata>
+  </additionalMetadata>
+</eml:eml>
+```
+""".strip()
+
+    def invoke(self, prompt: str) -> MetadataBlueprint:
+        # Utilizing structured output to ensure we get back our MetadataBlueprint TypedDict
+        return self._client.with_structured_output(MetadataBlueprint).invoke(
+            [HumanMessage(content=prompt)]
+        )
